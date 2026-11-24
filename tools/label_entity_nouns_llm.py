@@ -12,6 +12,18 @@ from pathlib import Path
 
 from deepseek_client import call_deepseek
 
+try:  # local convenience: non-empty workspace-root .env values win
+    from dotenv import dotenv_values as _dotenv_values
+    from dotenv import find_dotenv as _find_dotenv
+
+    _env_path = _find_dotenv(usecwd=True)
+    if _env_path:
+        for _key, _value in _dotenv_values(_env_path).items():
+            if _value:
+                os.environ[_key] = _value
+except ImportError:  # pragma: no cover - python-dotenv is optional
+    pass
+
 
 ENTITY_TYPES = (
     "PER",
