@@ -57,6 +57,14 @@ python tools/check_nxbmes.py `
 python tools/plugin_integration_check.py --nexaloid-dir ..\Nexaloid
 ```
 
+## Runtime Limits
+
+The proposal gate stores one group per distinct first codepoint. The runtime
+supports up to 65,535 groups; `check_nxbmes.py` prints `gate_first_groups`
+and rejects artifacts above that bound. Models with a few hundred groups are
+normal once the entity lexicon grows, so do not assume the older 255-group
+ceiling.
+
 ## Rebuild Model
 
 The checked-in combined splits and gazetteer are sufficient for deterministic

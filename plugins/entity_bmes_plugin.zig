@@ -185,9 +185,9 @@ const ProposalGate = struct {
     };
 
     first_pages: [256]u16,
-    bmp_groups: []u8,
-    groups: [256]Group,
-    group_count: u16,
+    bmp_groups: []u16,
+    groups: []Group,
+    group_count: u32,
     patterns: []Pattern,
 
     fn init(slots: []const u64) !ProposalGate {
@@ -196,6 +196,9 @@ const ProposalGate = struct {
         if (count > no_pattern) return error.BadArtifact;
         const patterns = try allocator.alloc(Pattern, count);
         errdefer allocator.free(patterns);
+        const groups = try allocator.alloc(Group, count);
+        errdefer allocator.free(groups);
+        @memset(groups, .{});
         var first_pages = [_]u16{0} ** 256;
         var page_count: usize = 0;
         for (slots) |stored_key| {
@@ -211,13 +214,13 @@ const ProposalGate = struct {
                 first_pages[page] = @intCast(page_count);
             }
         }
-        const bmp_groups = try allocator.alloc(u8, page_count * 256);
+        const bmp_groups = try allocator.alloc(u16, page_count * 256);
         errdefer allocator.free(bmp_groups);
         @memset(bmp_groups, 0);
         var out = ProposalGate{
             .first_pages = first_pages,
             .bmp_groups = bmp_groups,
-            .groups = [_]Group{.{}} ** 256,
+            .groups = groups,
             .group_count = 0,
             .patterns = patterns,
         };
@@ -244,33 +247,34 @@ const ProposalGate = struct {
     }
 
     fn deinit(self: *ProposalGate) void {
+        allocator.free(self.groups);
         allocator.free(self.bmp_groups);
         allocator.free(self.patterns);
     }
 
-    fn ensureGroup(self: *ProposalGate, first: u32) !u8 {
+    fn ensureGroup(self: *ProposalGate, first: u32) !u32 {
         if (self.groupIndex(first)) |index| return index;
         for (self.groups[0..self.group_count], 0..) |group, index| {
             if (group.first == first) return @intCast(index);
         }
-        if (self.group_count >= self.groups.len - 1) return error.BadArtifact;
-        const index: u8 = @intCast(self.group_count);
+        if (self.group_count >= self.groups.len) return error.BadArtifact;
+        const index: u32 = self.group_count;
         self.group_count += 1;
         self.groups[index] = .{ .first = first };
         if (first < 0x10000) {
             const page = self.first_pages[first >> 8];
             if (page == 0) return error.BadArtifact;
-            self.bmp_groups[(@as(usize, page) - 1) * 256 + (first & 0xff)] = index + 1;
+            self.bmp_groups[(@as(usize, page) - 1) * 256 + (first & 0xff)] = @intCast(index + 1);
         }
         return index;
     }
 
-    fn groupIndex(self: *const ProposalGate, first: u32) ?u8 {
+    fn groupIndex(self: *const ProposalGate, first: u32) ?u32 {
         if (first < 0x10000) {
             const page = self.first_pages[first >> 8];
             if (page == 0) return null;
             const stored = self.bmp_groups[(@as(usize, page) - 1) * 256 + (first & 0xff)];
-            return if (stored == 0) null else stored - 1;
+            return if (stored == 0) null else @as(u32, stored - 1);
         }
         for (self.groups[0..self.group_count], 0..) |group, index| {
             if (group.first == first) return @intCast(index);

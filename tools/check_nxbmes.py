@@ -119,6 +119,17 @@ def main() -> int:
         gate_slots = struct.unpack_from(f"<{gate_capacity}Q", payload, offset)
         offset += gate_capacity * 8
         assert sum(slot != 0 for slot in gate_slots) == gate_count
+        gate_firsts = set()
+        for key in gate_slots:
+            if not key:
+                continue
+            raw = key - 1
+            value = raw & ~(1 << 63)
+            gate_firsts.add(value >> 42 if raw & (1 << 63) else value >> 21)
+        # The plugin stores one group per distinct first codepoint in a u16-indexed
+        # table; a model above this bound cannot be loaded by the runtime.
+        assert len(gate_firsts) <= 0xFFFF, len(gate_firsts)
+        print(f"gate_first_groups\t{len(gate_firsts)}")
         for key in gate_slots:
             if not key:
                 continue

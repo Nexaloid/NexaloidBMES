@@ -75,3 +75,49 @@
 
 在修复前，金融 artifact 不进入 release 目录，也不接下游。
 
+## 修复：ProposalGate 组表容量（2026-11-25）
+
+### 根因
+
+插件把 proposal gate 按「首字符」分组，组表是固定数组且 BMP 索引只有一个字节：
+
+```zig
+groups: [256]Group,      // 最多 255 组
+bmp_groups: []u8,        // 组索引 + 1 存 u8
+```
+
+`ensureGroup` 在组数达到 255 时返回 `error.BadArtifact`，核心侧统一报 `plugin error`。
+
+组数由模型触发词的首字符决定，与特征数量级无关：
+
+| artifact | gate 触发 | 首字符组数 | 旧插件 |
+|---|---:|---:|---|
+| 公开模型 | 238 | **15** | 可加载 |
+| 金融 v2（1,309 行） | 708 | **405** | `BadArtifact` |
+
+同一份数据在 500 句（51,086 特征）时只有 238 个触发、组数未超限，所以此前一直能加载——规模扩大后才暴露。
+
+### 修复
+
+`plugins/entity_bmes_plugin.zig`：
+
+- `groups` 改为按触发数动态分配的 `[]Group`，`group_count` 升为 `u32`；
+- BMP 组索引 `bmp_groups` 由 `u8` 升为 `u16`，`ensureGroup`/`groupIndex` 返回 `u32`；
+- `deinit` 同步释放 `groups`；
+- 组数上限随触发上限升到 65,535，`check_nxbmes.py` 增加 `gate_first_groups` 断言（≤ 0xFFFF）。
+
+交付副本 `Nexaloid/tools/entity_bmes_plugin.zig` 已同步，两份 SHA-256 一致（`67079d70…`）。
+
+### 验证
+
+| 检查 | 结果 |
+|---|---|
+| 金融 v2（85,207 特征）加载 | ✅ 正常，可输出 plugin token |
+| 公开模型 `plugin_integration_check` | ✅ dev precision 0.935526 / test 0.920386（与修复前逐位一致） |
+| 金融 artifact `plugin_integration_check` | ✅ dev precision 0.964067 / test 0.917349 |
+| `check_nxbmes`（公开 / 金融） | ✅ `gate_first_groups` 15 / 405，均通过 |
+| `Nexaloid` 插件集成检查 | ✅ `plugin integration checks passed` |
+
+修复后金融 artifact 已具备部署条件；是否启用金融专用产物与下游切换，另行决策。
+
+
