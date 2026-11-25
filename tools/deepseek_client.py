@@ -2,8 +2,15 @@ from __future__ import annotations
 
 import http.client
 import json
+import os
 import urllib.request
+import uuid
 from urllib.error import HTTPError, URLError
+
+# Gateways such as OpenCode Go require a real client identity and a stable
+# session id; generic HTTP-library user agents are rejected.
+USER_AGENT = os.environ.get("LLM_USER_AGENT", "nexaloid-data-pipeline/1.0")
+SESSION_ID = os.environ.get("LLM_SESSION_ID") or f"ses_nexaloid_{uuid.uuid4().hex[:12]}"
 
 
 def call_deepseek(
@@ -33,6 +40,8 @@ def call_deepseek(
         headers={
             "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
+            "User-Agent": USER_AGENT,
+            "x-opencode-session": SESSION_ID,
         },
         method="POST",
     )
