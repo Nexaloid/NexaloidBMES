@@ -53,6 +53,6 @@ def call_deepseek(
         raise RuntimeError(
             f"deepseek_http_error\t{exc.code}\t{base_url}/chat/completions\t{detail}"
         ) from exc
-    except (URLError, TimeoutError, http.client.IncompleteRead) as exc:
+    except (OSError, http.client.HTTPException) as exc:
         raise RuntimeError(f"deepseek_network_error\t{exc}") from exc
     return json.loads(payload["choices"][0]["message"]["content"])
