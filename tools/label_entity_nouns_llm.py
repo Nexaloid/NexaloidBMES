@@ -7,6 +7,7 @@ import json
 import os
 import random
 import re
+import time
 from collections import Counter
 from pathlib import Path
 
@@ -347,7 +348,8 @@ def main() -> int:
     parser.add_argument("--min-chars", type=int, default=8)
     parser.add_argument("--max-chars", type=int, default=120)
     parser.add_argument("--seed", type=int, default=41)
-    parser.add_argument("--retries", type=int, default=2)
+    parser.add_argument("--retries", type=int, default=4)
+    parser.add_argument("--batch-delay", type=float, default=0.5)
     parser.add_argument("--text-fields", default="")
     parser.add_argument("--category-pattern", default="")
     parser.add_argument("--source-id", default="mnbvc_chinese_news_internal")
@@ -429,9 +431,13 @@ def main() -> int:
                 except (KeyError, TypeError, ValueError, RuntimeError, json.JSONDecodeError) as exc:
                     if attempt >= args.retries:
                         raise SystemExit(f"annotation_validation_failed\t{exc}") from exc
-                    print(f"retry\t{offset // args.batch_size + 1}\t{attempt + 1}\t{exc}")
+                    wait = min(180, (15 if "429" in str(exc) else 5) * (2 ** attempt))
+                    print(f"retry\t{offset // args.batch_size + 1}\t{attempt + 1}\twait={wait}s\t{exc}")
+                    time.sleep(wait)
             write_rows(args.out, [existing[row["id"]] for row in rows if row["id"] in existing])
             print(f"batch\t{min(offset + len(batch), len(pending))}/{len(pending)}")
+            if args.batch_delay:
+                time.sleep(args.batch_delay)
 
     final_rows = [existing[row["id"]] for row in rows if row["id"] in existing]
     type_counts = Counter(entity["type"] for row in final_rows for entity in row["entities"])
