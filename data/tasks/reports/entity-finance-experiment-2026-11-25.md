@@ -120,4 +120,51 @@ bmp_groups: []u8,        // 组索引 + 1 存 u8
 
 修复后金融 artifact 已具备部署条件；是否启用金融专用产物与下游切换，另行决策。
 
+## 扩到 3,000 句与最终模型（同日）
+
+### 数据
+
+标注扩到 **3,000 句 / 7,154 实体**（ORG 3,517、LOC 1,786、PER 647、TECH 286、PRODUCT 264…），
+按 group 留出 10% 作金融 holdout（**364 句**），金融训练行 2,636，dev/test 逐字节未动。
+
+### 锚点修正
+
+首轮锚点里 `欧盟委员会`、`日本财务省`、`德国财政部`、`中国外交部`、`美国财政部`
+的 span 偏移写成了 0–6，实际都是 5 字（0–5）。锚点重复 20 次后这个错误被放大，
+模型开始输出 `欧盟委员会发`。修正偏移、并把锚点改成带 `text` 的实体格式后，
+`prepare_finance_bmes_augmentation.py` 的校验可以挡住这类错误。
+
+### 训练结果
+
+| 配置 | dev F1 | test F1 | 金融 holdout F1 |
+|---|---:|---:|---:|
+| 基座 | 0.7935 | 0.8650 | 0.1146 |
+| 1,309 行 + 锚点 | 0.8154 | 0.7511 | 0.6502 |
+| 2,636 行 + 锚点（修正后） | 0.8194 | 0.8160 | **0.7275** |
+
+### 运行时（真实插件）
+
+| margin | P | R | F1 |
+|---:|---:|---:|---:|
+| 20 | 0.8164 | 0.4268 | 0.5605 |
+| 35 | 0.8359 | 0.4053 | 0.5459 |
+| 50 | 0.8754 | 0.3725 | 0.5226 |
+| **80（生产口径）** | **0.9144** | **0.2563** | **0.4004** |
+
+相对 1,500 句版本：margin 35 的 F1 由 0.4653 → 0.5459（+17%），margin 80 由 0.3053 → 0.4004（+31%）。
+
+### 产物与门
+
+| 项 | 值 |
+|---|---|
+| 模型 | `data/tasks/entity_finance/entity_finance_perceptron.json`（SHA `367e7dd5…`） |
+| 产物 | `data/releases/bmes-finance/entity_bmes_finance.nxbmes`（SHA `6ee5a634…`，122,632 特征，714 组） |
+| `plugin_integration_check` | ✅ dev precision 0.968641 / test 0.946458 |
+| `check_finance_entity_quality` | ✅ decoder F1 0.7275 / runtime margin 80 P 0.9144 F1 0.4004 |
+| `check_nxbmes` | ✅ `gate_first_groups` 714 |
+
+产物目录被 `data/releases/*` 忽略，不入库；用 `data/tasks/entity_finance/manifest.json`
+里的 `export_command` 可逐字节重建。
+
+
 

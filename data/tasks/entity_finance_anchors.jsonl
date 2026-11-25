@@ -1,20 +1,20 @@
-{"group_id": "anchor-gov-01", "text": "韩国财政部公布数据。", "spans": [[0, 5, "ORG"]]}
-{"group_id": "anchor-gov-02", "text": "欧盟委员会发布公告。", "spans": [[0, 6, "ORG"]]}
-{"group_id": "anchor-gov-03", "text": "美国国务院发表声明。", "spans": [[0, 5, "ORG"]]}
-{"group_id": "anchor-gov-04", "text": "团队计划前往云海数据研究院开展调研。", "spans": [[6, 13, "ORG"]]}
-{"group_id": "anchor-gov-05", "text": "日本财务省公布贸易数据。", "spans": [[0, 6, "ORG"]]}
-{"group_id": "anchor-gov-06", "text": "德国财政部上调增长预期。", "spans": [[0, 6, "ORG"]]}
-{"group_id": "anchor-gov-07", "text": "中国外交部回应相关报道。", "spans": [[0, 6, "ORG"]]}
-{"group_id": "anchor-gov-08", "text": "美国财政部发布最新数据。", "spans": [[0, 6, "ORG"]]}
-{"group_id": "anchor-gov-09", "text": "英国央行宣布维持利率不变。", "spans": [[0, 4, "ORG"]]}
-{"group_id": "anchor-gov-10", "text": "欧洲央行公布利率决议。", "spans": [[0, 4, "ORG"]]}
-{"group_id": "anchor-gov-11", "text": "国家统计局公布上半年经济数据。", "spans": [[0, 5, "ORG"]]}
-{"group_id": "anchor-gov-12", "text": "国际货币基金组织下调全球增长预期。", "spans": [[0, 8, "ORG"]]}
-{"group_id": "anchor-neg-01", "text": "双龙小计算所正在招聘工程师。", "spans": []}
-{"group_id": "anchor-neg-02", "text": "央行票据 支持财政部", "spans": []}
-{"group_id": "anchor-neg-03", "text": "事关国民经济", "spans": []}
-{"group_id": "anchor-neg-04", "text": "国家开发银行湖南省", "spans": []}
-{"group_id": "anchor-neg-05", "text": "超卓航科：控股股东", "spans": []}
-{"group_id": "anchor-neg-06", "text": "公司上涨实现季度增长", "spans": []}
-{"group_id": "anchor-neg-07", "text": "限制数据中心", "spans": []}
-{"group_id": "anchor-neg-08", "text": "随着数据中心", "spans": []}
+{"group_id": "anchor-gov-01", "text": "韩国财政部公布数据。", "entities": [{"start": 0, "end": 5, "type": "ORG", "text": "韩国财政部"}]}
+{"group_id": "anchor-gov-02", "text": "欧盟委员会发布公告。", "entities": [{"start": 0, "end": 5, "type": "ORG", "text": "欧盟委员会"}]}
+{"group_id": "anchor-gov-03", "text": "美国国务院发表声明。", "entities": [{"start": 0, "end": 5, "type": "ORG", "text": "美国国务院"}]}
+{"group_id": "anchor-gov-04", "text": "团队计划前往云海数据研究院开展调研。", "entities": [{"start": 6, "end": 13, "type": "ORG", "text": "云海数据研究院"}]}
+{"group_id": "anchor-gov-05", "text": "日本财务省公布贸易数据。", "entities": [{"start": 0, "end": 5, "type": "ORG", "text": "日本财务省"}]}
+{"group_id": "anchor-gov-06", "text": "德国财政部上调增长预期。", "entities": [{"start": 0, "end": 5, "type": "ORG", "text": "德国财政部"}]}
+{"group_id": "anchor-gov-07", "text": "中国外交部回应相关报道。", "entities": [{"start": 0, "end": 5, "type": "ORG", "text": "中国外交部"}]}
+{"group_id": "anchor-gov-08", "text": "美国财政部发布最新数据。", "entities": [{"start": 0, "end": 5, "type": "ORG", "text": "美国财政部"}]}
+{"group_id": "anchor-gov-09", "text": "英国央行宣布维持利率不变。", "entities": [{"start": 0, "end": 4, "type": "ORG", "text": "英国央行"}]}
+{"group_id": "anchor-gov-10", "text": "欧洲央行公布利率决议。", "entities": [{"start": 0, "end": 4, "type": "ORG", "text": "欧洲央行"}]}
+{"group_id": "anchor-gov-11", "text": "国家统计局公布上半年经济数据。", "entities": [{"start": 0, "end": 5, "type": "ORG", "text": "国家统计局"}]}
+{"group_id": "anchor-gov-12", "text": "国际货币基金组织下调全球增长预期。", "entities": [{"start": 0, "end": 8, "type": "ORG", "text": "国际货币基金组织"}]}
+{"group_id": "anchor-neg-01", "text": "双龙小计算所正在招聘工程师。", "entities": []}
+{"group_id": "anchor-neg-02", "text": "央行票据 支持财政部", "entities": []}
+{"group_id": "anchor-neg-03", "text": "事关国民经济", "entities": []}
+{"group_id": "anchor-neg-04", "text": "国家开发银行湖南省", "entities": []}
+{"group_id": "anchor-neg-05", "text": "超卓航科：控股股东", "entities": []}
+{"group_id": "anchor-neg-06", "text": "公司上涨实现季度增长", "entities": []}
+{"group_id": "anchor-neg-07", "text": "限制数据中心", "entities": []}
+{"group_id": "anchor-neg-08", "text": "随着数据中心", "entities": []}

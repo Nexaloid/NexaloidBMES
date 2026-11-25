@@ -1,0 +1,70 @@
+{
+  "schema": "nexaloid.entity_finance_model.v1",
+  "created": "2026-11-25",
+  "scope": "finance news entities; separate artifact, not a replacement for bmes-public",
+  "training": {
+    "base": {
+      "train": {"path": "data/tasks/entity_release_combined/train.jsonl", "sha256": "9164c914756b6a84aba365e866bef7911f2be6eb6fd40dff5ddd422034186536"},
+      "dev": {"path": "data/tasks/entity_release_combined/dev.jsonl", "sha256": "0933489797e4e972b2fd46ed11ac460fe147c5816de4e5124f2731d7b11b9253"},
+      "test": {"path": "data/tasks/entity_release_combined/test.jsonl", "sha256": "5c187e13703915544f4617bf2478c7d1ef47a8d5b24aca6ff662df02487ae1fd"}
+    },
+    "finance_labels": {
+      "path": "data/tasks/entity_llm/finance_news_labels.jsonl",
+      "sha256": "480cf7988d2eea135b76b3148557b42203fc153038dba89096ffb4bad70c2162",
+      "sentences": 3000,
+      "entities": 7154,
+      "source": "frozen finance news corpus, 2026-07-14/15 window"
+    },
+    "anchors": {
+      "path": "data/tasks/entity_finance_anchors.jsonl",
+      "sha256": "5643b5b541d2991ce2cccb2e51b392e6e4a7de237dc11d44d425c9cbd754efb4",
+      "positive": 12,
+      "negative": 8,
+      "repeat": 20
+    },
+    "split": {
+      "finance_train_sentences": 2636,
+      "finance_holdout_sentences": 364,
+      "holdout_percent": 10,
+      "dev_test_unchanged": true
+    },
+    "params": {
+      "generic": true,
+      "epochs": 20,
+      "seed": 23,
+      "min_abs": 0.10,
+      "gazetteer": "data/resources/lexicon_thuocl_mit.txt",
+      "gazetteer_max_word_len": 12,
+      "train_entity_gazetteer_min_count": 2
+    },
+    "model": {
+      "path": "data/tasks/entity_finance/entity_finance_perceptron.json",
+      "sha256": "367e7dd5a19bfc8cc2122394e2f7fc29585bbce94dd5a99429208c29850e6408"
+    }
+  },
+  "metrics": {
+    "decoder": {"dev_f1": 0.819377, "test_f1": 0.816012, "finance_holdout_f1": 0.727517, "finance_holdout_precision": 0.776504, "finance_holdout_recall": 0.684343},
+    "runtime_plugin": {
+      "finance_holdout_margin20": {"P": 0.8164, "R": 0.4268, "F1": 0.5605},
+      "finance_holdout_margin35": {"P": 0.8359, "R": 0.4053, "F1": 0.5459},
+      "finance_holdout_margin50": {"P": 0.8754, "R": 0.3725, "F1": 0.5226},
+      "finance_holdout_margin80": {"P": 0.9144, "R": 0.2563, "F1": 0.4004}
+    },
+    "integration_check": {"dev_precision": 0.968641, "test_precision": 0.946458}
+  },
+  "artifact": {
+    "path": "data/releases/bmes-finance/entity_bmes_finance.nxbmes",
+    "sha256": "6ee5a634610a5ca03d199233a0f3525c0405544be178d46e0b18b2eb244fb060",
+    "bytes": 23037171,
+    "feature_count": 122632,
+    "gate_first_groups": 714,
+    "export_command": "python tools/export_nxbmes.py --model data/tasks/entity_finance/entity_finance_perceptron.json --out data/releases/bmes-finance/entity_bmes_finance.nxbmes --manifest data/releases/bmes-finance/entity_bmes_finance.manifest.json --distribution internal"
+  },
+  "recommended_plugin_config": {
+    "artifact": "data/releases/bmes-finance/entity_bmes_finance.nxbmes",
+    "min_margin": 80,
+    "score_per_char": 3.0,
+    "edge_penalty": 10.0,
+    "flags": 4
+  }
+}

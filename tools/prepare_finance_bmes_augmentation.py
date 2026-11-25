@@ -65,6 +65,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Augment release entity data with finance labels.")
     parser.add_argument("--labels", type=Path, required=True)
     parser.add_argument("--anchors", type=Path, help="convention anchors appended to train only")
+    parser.add_argument("--anchor-repeat", type=int, default=1, help="repeat anchors to keep them above noise")
     parser.add_argument("--base-dir", type=Path, default=Path("data/tasks/entity_release_combined"))
     parser.add_argument("--out-dir", type=Path, required=True)
     parser.add_argument("--holdout-percent", type=int, default=10)
@@ -93,7 +94,7 @@ def main() -> int:
     with (args.out_dir / "train.jsonl").open("w", encoding="utf-8", newline="\n") as out:
         for path in (args.base_dir / "train.jsonl",):
             out.write(path.read_text(encoding="utf-8"))
-        for row in train_rows + anchors:
+        for row in train_rows + anchors * max(1, args.anchor_repeat):
             out.write(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n")
 
     with (args.out_dir / "finance_holdout.jsonl").open("w", encoding="utf-8", newline="\n") as out:
@@ -114,6 +115,7 @@ def main() -> int:
         "anchors": {
             "path": str(args.anchors) if args.anchors else "",
             "count": len(anchors),
+            "repeat": max(1, args.anchor_repeat),
             "positive": sum(1 for row in anchors if row["spans"]),
             "negative": sum(1 for row in anchors if not row["spans"]),
         },
