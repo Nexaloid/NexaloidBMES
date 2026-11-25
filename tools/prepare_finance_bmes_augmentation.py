@@ -26,6 +26,12 @@ def normalize_row(value: object, location: str) -> dict:
         raise ValueError(f"{location}: row must be an object")
     text = value.get("text")
     entities = value.get("entities")
+    if entities is None and isinstance(value.get("spans"), list):
+        entities = [
+            {"start": span[0], "end": span[1], "type": span[2]}
+            for span in value["spans"]
+            if isinstance(span, list) and len(span) == 3
+        ]
     group_id = str(value.get("group_id") or value.get("id") or "")
     if not isinstance(text, str) or not text:
         raise ValueError(f"{location}: text must be a non-empty string")
@@ -42,7 +48,8 @@ def normalize_row(value: object, location: str) -> dict:
             raise ValueError(f"{location}: invalid entity {index}")
         if start < cursor or start >= end or end > len(text):
             raise ValueError(f"{location}: invalid span {start}:{end}")
-        if text[start:end] != str(entity.get("text", "")):
+        label_text = entity.get("text")
+        if label_text is not None and text[start:end] != str(label_text):
             raise ValueError(f"{location}: entity text does not match span")
         spans.append([start, end, kind])
         cursor = end
@@ -57,6 +64,7 @@ def holdout_group(group_id: str, percent: int) -> bool:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Augment release entity data with finance labels.")
     parser.add_argument("--labels", type=Path, required=True)
+    parser.add_argument("--anchors", type=Path, help="convention anchors appended to train only")
     parser.add_argument("--base-dir", type=Path, default=Path("data/tasks/entity_release_combined"))
     parser.add_argument("--out-dir", type=Path, required=True)
     parser.add_argument("--holdout-percent", type=int, default=10)
@@ -72,6 +80,12 @@ def main() -> int:
     if not train_rows or not holdout_rows:
         raise SystemExit("holdout split produced an empty side")
 
+    anchors: list[dict] = []
+    if args.anchors:
+        for line_number, raw in enumerate(args.anchors.read_text(encoding="utf-8").splitlines(), 1):
+            if raw.strip():
+                anchors.append(normalize_row(json.loads(raw), f"{args.anchors}:{line_number}"))
+
     args.out_dir.mkdir(parents=True, exist_ok=True)
     for split in ("dev", "test"):
         shutil.copyfile(args.base_dir / f"{split}.jsonl", args.out_dir / f"{split}.jsonl")
@@ -79,7 +93,7 @@ def main() -> int:
     with (args.out_dir / "train.jsonl").open("w", encoding="utf-8", newline="\n") as out:
         for path in (args.base_dir / "train.jsonl",):
             out.write(path.read_text(encoding="utf-8"))
-        for row in train_rows:
+        for row in train_rows + anchors:
             out.write(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n")
 
     with (args.out_dir / "finance_holdout.jsonl").open("w", encoding="utf-8", newline="\n") as out:
@@ -97,6 +111,12 @@ def main() -> int:
         },
         "finance_labels": {"path": str(args.labels), "sha256": sha256(args.labels)},
         "finance_train": {"sentences": len(train_rows), "groups": len({row["group_id"] for row in train_rows}), "type_counts": counts(train_rows)},
+        "anchors": {
+            "path": str(args.anchors) if args.anchors else "",
+            "count": len(anchors),
+            "positive": sum(1 for row in anchors if row["spans"]),
+            "negative": sum(1 for row in anchors if not row["spans"]),
+        },
         "finance_holdout": {
             "path": str(args.out_dir / "finance_holdout.jsonl"),
             "sha256": sha256(args.out_dir / "finance_holdout.jsonl"),
