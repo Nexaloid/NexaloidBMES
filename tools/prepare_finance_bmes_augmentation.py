@@ -1,0 +1,123 @@
+"""Build a group-safe augmentation of the release entity dataset with finance labels.
+
+The release dev/test splits stay byte-identical so results remain comparable; only
+``train.jsonl`` gains finance rows. A deterministic group split reserves part of
+the finance labels as an untouched ``finance_holdout.jsonl`` for measurement.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import shutil
+from collections import Counter
+from pathlib import Path
+
+from label_entity_nouns_llm import ENTITY_TYPES
+
+
+def sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def normalize_row(value: object, location: str) -> dict:
+    if not isinstance(value, dict):
+        raise ValueError(f"{location}: row must be an object")
+    text = value.get("text")
+    entities = value.get("entities")
+    group_id = str(value.get("group_id") or value.get("id") or "")
+    if not isinstance(text, str) or not text:
+        raise ValueError(f"{location}: text must be a non-empty string")
+    if not group_id:
+        raise ValueError(f"{location}: group_id must be non-empty")
+    if not isinstance(entities, list):
+        raise ValueError(f"{location}: entities must be a list")
+    spans = []
+    cursor = 0
+    for index, entity in enumerate(entities):
+        start, end = entity.get("start"), entity.get("end")
+        kind = entity.get("type")
+        if type(start) is not int or type(end) is not int or kind not in ENTITY_TYPES:
+            raise ValueError(f"{location}: invalid entity {index}")
+        if start < cursor or start >= end or end > len(text):
+            raise ValueError(f"{location}: invalid span {start}:{end}")
+        if text[start:end] != str(entity.get("text", "")):
+            raise ValueError(f"{location}: entity text does not match span")
+        spans.append([start, end, kind])
+        cursor = end
+    return {"group_id": group_id, "text": text, "spans": spans}
+
+
+def holdout_group(group_id: str, percent: int) -> bool:
+    digest = hashlib.sha256(group_id.encode("utf-8")).digest()
+    return digest[0] % 100 < percent
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Augment release entity data with finance labels.")
+    parser.add_argument("--labels", type=Path, required=True)
+    parser.add_argument("--base-dir", type=Path, default=Path("data/tasks/entity_release_combined"))
+    parser.add_argument("--out-dir", type=Path, required=True)
+    parser.add_argument("--holdout-percent", type=int, default=10)
+    args = parser.parse_args()
+
+    rows = []
+    for line_number, raw in enumerate(args.labels.read_text(encoding="utf-8").splitlines(), 1):
+        if raw.strip():
+            rows.append(normalize_row(json.loads(raw), f"{args.labels}:{line_number}"))
+
+    train_rows = [row for row in rows if not holdout_group(row["group_id"], args.holdout_percent)]
+    holdout_rows = [row for row in rows if holdout_group(row["group_id"], args.holdout_percent)]
+    if not train_rows or not holdout_rows:
+        raise SystemExit("holdout split produced an empty side")
+
+    args.out_dir.mkdir(parents=True, exist_ok=True)
+    for split in ("dev", "test"):
+        shutil.copyfile(args.base_dir / f"{split}.jsonl", args.out_dir / f"{split}.jsonl")
+
+    with (args.out_dir / "train.jsonl").open("w", encoding="utf-8", newline="\n") as out:
+        for path in (args.base_dir / "train.jsonl",):
+            out.write(path.read_text(encoding="utf-8"))
+        for row in train_rows:
+            out.write(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n")
+
+    with (args.out_dir / "finance_holdout.jsonl").open("w", encoding="utf-8", newline="\n") as out:
+        for row in holdout_rows:
+            out.write(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n")
+
+    def counts(items):
+        return dict(sorted(Counter(kind for row in items for _, _, kind in row["spans"]).items()))
+
+    manifest = {
+        "schema": "nexaloid.finance_bmes_augmentation.v1",
+        "base": {
+            split: {"path": str(args.base_dir / f"{split}.jsonl"), "sha256": sha256(args.base_dir / f"{split}.jsonl")}
+            for split in ("train", "dev", "test")
+        },
+        "finance_labels": {"path": str(args.labels), "sha256": sha256(args.labels)},
+        "finance_train": {"sentences": len(train_rows), "groups": len({row["group_id"] for row in train_rows}), "type_counts": counts(train_rows)},
+        "finance_holdout": {
+            "path": str(args.out_dir / "finance_holdout.jsonl"),
+            "sha256": sha256(args.out_dir / "finance_holdout.jsonl"),
+            "sentences": len(holdout_rows),
+            "groups": len({row["group_id"] for row in holdout_rows}),
+            "type_counts": counts(holdout_rows),
+        },
+        "holdout_percent": args.holdout_percent,
+        "dev_test_unchanged": True,
+    }
+    (args.out_dir / "augmentation.json").write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    print(f"finance_train\t{len(train_rows)}")
+    print(f"finance_holdout\t{len(holdout_rows)}")
+    print(f"base_train\t{sum(1 for _ in (args.base_dir / 'train.jsonl').open(encoding='utf-8'))}")
+    print(f"out\t{args.out_dir}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
