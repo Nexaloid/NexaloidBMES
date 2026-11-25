@@ -12,7 +12,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_MIN_MARGIN = 35.0
-HARD_BOUNDARY_FEATURE = "__runtime_hard_boundary__"
 ALLOWED_CONNECTORS = {"·", "-", "‐", "‑", "&", "/"}
 
 
@@ -62,6 +61,21 @@ def is_hard_boundary(text: str, index: int) -> bool:
             or not is_entity_body(text[index + 1])
         )
     return not is_entity_body(char)
+
+
+def runtime_segments(text: str, min_chars: int = 2) -> list[tuple[int, int]]:
+    """Split text the way the plugin does: maximal runs between hard boundaries."""
+    segments = []
+    index = 0
+    while index < len(text):
+        while index < len(text) and is_hard_boundary(text, index):
+            index += 1
+        start = index
+        while index < len(text) and not is_hard_boundary(text, index):
+            index += 1
+        if index - start >= min_chars:
+            segments.append((start, index))
+    return segments
 
 
 def main() -> int:
@@ -163,9 +177,6 @@ def main() -> int:
 
             model = json.loads(args.model.read_text(encoding="utf-8"))
             runtime_weights = dict(model["weights"])
-            runtime_weights[HARD_BOUNDARY_FEATURE] = {
-                state: -float("inf") for state in ("B", "M", "E", "S")
-            }
             gazetteer = model["gazetteer"]
             lexicon = {
                 word
@@ -180,29 +191,35 @@ def main() -> int:
                     row = json.loads(raw)
                     text = row["text"]
                     gold = {(start, end) for start, end, _ in row["spans"]}
-                    features = sentence_features(text, lexicon, entity_lexicon, gazetteer["max_word_len"])
-                    features = [
-                        values + ((HARD_BOUNDARY_FEATURE,) if is_hard_boundary(text, index) else ())
-                        for index, values in enumerate(features)
-                    ]
-                    tags = decode_tags_with_features(runtime_weights, features, True)
+                    # Mirror the runtime: the plugin decodes maximal non-boundary
+                    # segments independently, so features must be built per segment
+                    # instead of on the whole sentence with the boundary injected.
                     expected = set()
-                    for start, end, _ in tags_to_spans(tags, True):
-                        if (
-                            end - start < 2
-                            or not ascii_boundary_ok(text, start, end)
-                            or text[start:end] in lexicon
-                        ):
-                            continue
-                        margins = []
-                        for index in range(start, end):
-                            scores = emission_scores(runtime_weights, features[index], tuple(model["states"]))
-                            margins.append(
-                                scores[tags[index]]
-                                - max(score for state, score in scores.items() if state != tags[index])
-                            )
-                        if sum(margins) / len(margins) >= DEFAULT_MIN_MARGIN:
-                            expected.add((start, end))
+                    for seg_start, seg_end in runtime_segments(text):
+                        seg_text = text[seg_start:seg_end]
+                        features = sentence_features(
+                            seg_text, lexicon, entity_lexicon, gazetteer["max_word_len"]
+                        )
+                        tags = decode_tags_with_features(runtime_weights, features, True)
+                        for start, end, _ in tags_to_spans(tags, True):
+                            g_start, g_end = seg_start + start, seg_start + end
+                            if (
+                                g_end - g_start < 2
+                                or not ascii_boundary_ok(text, g_start, g_end)
+                                or text[g_start:g_end] in lexicon
+                            ):
+                                continue
+                            margins = []
+                            for index in range(start, end):
+                                scores = emission_scores(
+                                    runtime_weights, features[index], tuple(model["states"])
+                                )
+                                margins.append(
+                                    scores[tags[index]]
+                                    - max(score for state, score in scores.items() if state != tags[index])
+                                )
+                            if sum(margins) / len(margins) >= DEFAULT_MIN_MARGIN:
+                                expected.add((g_start, g_end))
                     actual = {
                         (token.start_char, token.end_char)
                         for token in tokenizer.tokenize(text)
