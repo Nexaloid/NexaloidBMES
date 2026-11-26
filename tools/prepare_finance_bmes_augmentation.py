@@ -53,7 +53,10 @@ def normalize_row(value: object, location: str) -> dict:
             raise ValueError(f"{location}: entity text does not match span")
         spans.append([start, end, kind])
         cursor = end
-    return {"group_id": group_id, "text": text, "spans": spans}
+    row = {"group_id": group_id, "text": text, "spans": spans}
+    if value.get("source"):
+        row["source"] = str(value["source"])
+    return row
 
 
 def holdout_group(group_id: str, percent: int) -> bool:
@@ -63,7 +66,7 @@ def holdout_group(group_id: str, percent: int) -> bool:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Augment release entity data with finance labels.")
-    parser.add_argument("--labels", type=Path, required=True)
+    parser.add_argument("--labels", type=Path, action="append", required=True, help="one or more label JSONL files")
     parser.add_argument("--anchors", type=Path, help="convention anchors appended to train only")
     parser.add_argument("--anchor-repeat", type=int, default=1, help="repeat anchors to keep them above noise")
     parser.add_argument("--base-dir", type=Path, default=Path("data/tasks/entity_release_combined"))
@@ -72,9 +75,12 @@ def main() -> int:
     args = parser.parse_args()
 
     rows = []
-    for line_number, raw in enumerate(args.labels.read_text(encoding="utf-8").splitlines(), 1):
-        if raw.strip():
-            rows.append(normalize_row(json.loads(raw), f"{args.labels}:{line_number}"))
+    label_files = []
+    for label_path in args.labels:
+        label_files.append({"path": str(label_path), "sha256": sha256(label_path)})
+        for line_number, raw in enumerate(label_path.read_text(encoding="utf-8").splitlines(), 1):
+            if raw.strip():
+                rows.append(normalize_row(json.loads(raw), f"{label_path}:{line_number}"))
 
     train_rows = [row for row in rows if not holdout_group(row["group_id"], args.holdout_percent)]
     holdout_rows = [row for row in rows if holdout_group(row["group_id"], args.holdout_percent)]
@@ -110,7 +116,7 @@ def main() -> int:
             split: {"path": str(args.base_dir / f"{split}.jsonl"), "sha256": sha256(args.base_dir / f"{split}.jsonl")}
             for split in ("train", "dev", "test")
         },
-        "finance_labels": {"path": str(args.labels), "sha256": sha256(args.labels)},
+        "finance_labels": {"files": label_files, "sentences": len(rows)},
         "finance_train": {"sentences": len(train_rows), "groups": len({row["group_id"] for row in train_rows}), "type_counts": counts(train_rows)},
         "anchors": {
             "path": str(args.anchors) if args.anchors else "",
