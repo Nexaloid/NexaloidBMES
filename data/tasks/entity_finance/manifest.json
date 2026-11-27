@@ -1,6 +1,6 @@
 {
   "schema": "nexaloid.entity_finance_model.v1",
-  "created": "2026-11-26",
+  "created": "2026-11-27",
   "scope": "finance news entities; separate artifact, not a replacement for bmes-public",
   "training": {
     "base": {
@@ -11,9 +11,11 @@
     "finance_labels": {
       "files": [
         {"path": "data/tasks/entity_llm/finance_news_labels.jsonl", "sha256": "9d2024de8554e8493c0ac096d502077c73c6f5b118935e218f2bedcbc66e8b25", "source": "frozen finance news 2026-07-14/15", "sentences": 7500, "entities": 17646},
-        {"path": "data/tasks/entity_llm/cls_archive_labels.jsonl", "sha256": "a5b75e8a9cf266cdc67b03741607eec25a59df83b791e31c07b1bbfa2d1c54be", "source": "CLS archive 2014-2020", "sentences": 3000, "entities": 6178}
+        {"path": "data/tasks/entity_llm/cls_archive_labels.jsonl", "sha256": "a5b75e8a9cf266cdc67b03741607eec25a59df83b791e31c07b1bbfa2d1c54be", "source": "CLS archive 2014-2020 sample", "sentences": 3000, "entities": 6178},
+        {"path": "data/tasks/entity_llm/cls_full_labels.jsonl", "sha256": "f4c49fe8e31abdf509db99e8e806f8a275e3f7deb5d80b192e8339dcc0a0eda3", "source": "CLS archive 2014-2024 stratified", "sentences": 6000, "entities": 11934}
       ],
-      "sentences": 10500
+      "sentences": 16500,
+      "skipped_invalid_entities": 1
     },
     "anchors": {
       "path": "data/tasks/entity_finance_anchors.jsonl",
@@ -23,10 +25,11 @@
       "repeat": 20
     },
     "split": {
-      "finance_train_sentences": 9241,
-      "finance_holdout_sentences": 1259,
+      "finance_train_sentences": 14540,
+      "finance_holdout_sentences": 1960,
       "holdout_frozen_sentences": 897,
       "holdout_cls_sentences": 362,
+      "holdout_cls_full_sentences": 701,
       "holdout_percent": 10,
       "dev_test_unchanged": true
     },
@@ -41,31 +44,38 @@
     },
     "model": {
       "path": "data/tasks/entity_finance/entity_finance_perceptron.json",
-      "sha256": "310b9ee43de5c229ea972dab202661304cbd86c85595185b3367dd4b41587517"
+      "sha256": "703778fe157f21f6c0bad93c822d3ee9b6bedf594c22e01c5ec073415d6ca2c7"
     }
   },
   "metrics": {
     "decoder": {
-      "dev_f1": 0.814774,
-      "test_f1": 0.856794,
-      "holdout_frozen": {"P": 0.815805, "R": 0.739336, "F1": 0.775691},
-      "holdout_cls": {"P": 0.773096, "R": 0.666201, "F1": 0.715679}
+      "dev_f1": 0.796699,
+      "test_f1": 0.862335,
+      "holdout_frozen": {"P": 0.818336, "R": 0.761453, "F1": 0.788871},
+      "holdout_cls": {"P": 0.799694, "R": 0.730447, "F1": 0.763504},
+      "holdout_cls_full": {"P": 0.793863, "R": 0.723297, "F1": 0.756939}
     },
     "runtime_plugin": {
-      "holdout_frozen_margin35": {"P": 0.8336, "R": 0.5092, "F1": 0.6322},
-      "holdout_frozen_margin80": {"P": 0.9086, "R": 0.4344, "F1": 0.5878},
-      "holdout_cls_margin35": {"P": 0.8163, "R": 0.4469, "F1": 0.5776},
-      "holdout_cls_margin80": {"P": 0.9113, "R": 0.3589, "F1": 0.5150}
+      "holdout_frozen_margin35": {"P": 0.8272, "R": 0.5245, "F1": 0.6420},
+      "holdout_frozen_margin80": {"P": 0.9035, "R": 0.4634, "F1": 0.6126},
+      "holdout_cls_full_margin35": {"P": 0.8319, "R": 0.4860, "F1": 0.6136},
+      "holdout_cls_full_margin80": {"P": 0.8853, "R": 0.3928, "F1": 0.5442}
     },
-    "integration_check": {"dev_precision": 0.953112, "test_precision": 0.927258}
+    "integration_check": {"dev_precision": 0.943782, "test_precision": 0.922709}
   },
   "artifact": {
     "path": "data/releases/bmes-finance/entity_bmes_finance.nxbmes",
-    "sha256": "8c0ff57a6b7124ab4c20aed70d6a19a32df93e09545e0859800c0a957d84374c",
-    "bytes": 37641409,
-    "feature_count": 274643,
-    "gate_first_groups": 1306,
+    "sha256": "c5d637779a23b26d191dbd697db9b77540507c746be51da96c6d8a6b319bfc83",
+    "bytes": 60534785,
+    "feature_count": 391619,
+    "gate_first_groups": 1553,
     "export_command": "python tools/export_nxbmes.py --model data/tasks/entity_finance/entity_finance_perceptron.json --out data/releases/bmes-finance/entity_bmes_finance.nxbmes --manifest data/releases/bmes-finance/entity_bmes_finance.manifest.json --distribution internal"
+  },
+  "corpus": {
+    "warehouse": "F:\\Data\\CLS",
+    "articles": 1322647,
+    "chars": 554443994,
+    "years": "2014-2024"
   },
   "recommended_plugin_config": {
     "artifact": "data/releases/bmes-finance/entity_bmes_finance.nxbmes",

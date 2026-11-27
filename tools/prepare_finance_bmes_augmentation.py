@@ -21,7 +21,7 @@ def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def normalize_row(value: object, location: str) -> dict:
+def normalize_row(value: object, location: str, stats: dict | None = None) -> dict:
     if not isinstance(value, dict):
         raise ValueError(f"{location}: row must be an object")
     text = value.get("text")
@@ -46,11 +46,20 @@ def normalize_row(value: object, location: str) -> dict:
         kind = entity.get("type")
         if type(start) is not int or type(end) is not int or kind not in ENTITY_TYPES:
             raise ValueError(f"{location}: invalid entity {index}")
+        # A model occasionally emits a span one character past the text or with
+        # a mismatched surface form. Dropping that single entity keeps the rest
+        # of the sentence usable instead of failing the whole build.
         if start < cursor or start >= end or end > len(text):
-            raise ValueError(f"{location}: invalid span {start}:{end}")
+            if stats is None:
+                raise ValueError(f"{location}: invalid span {start}:{end}")
+            stats["invalid_spans"] = stats.get("invalid_spans", 0) + 1
+            continue
         label_text = entity.get("text")
         if label_text is not None and text[start:end] != str(label_text):
-            raise ValueError(f"{location}: entity text does not match span")
+            if stats is None:
+                raise ValueError(f"{location}: entity text does not match span")
+            stats["mismatched_spans"] = stats.get("mismatched_spans", 0) + 1
+            continue
         spans.append([start, end, kind])
         cursor = end
     row = {"group_id": group_id, "text": text, "spans": spans}
@@ -76,11 +85,12 @@ def main() -> int:
 
     rows = []
     label_files = []
+    skip_stats: dict = {}
     for label_path in args.labels:
         label_files.append({"path": str(label_path), "sha256": sha256(label_path)})
         for line_number, raw in enumerate(label_path.read_text(encoding="utf-8").splitlines(), 1):
             if raw.strip():
-                rows.append(normalize_row(json.loads(raw), f"{label_path}:{line_number}"))
+                rows.append(normalize_row(json.loads(raw), f"{label_path}:{line_number}", skip_stats))
 
     train_rows = [row for row in rows if not holdout_group(row["group_id"], args.holdout_percent)]
     holdout_rows = [row for row in rows if holdout_group(row["group_id"], args.holdout_percent)]
@@ -116,7 +126,7 @@ def main() -> int:
             split: {"path": str(args.base_dir / f"{split}.jsonl"), "sha256": sha256(args.base_dir / f"{split}.jsonl")}
             for split in ("train", "dev", "test")
         },
-        "finance_labels": {"files": label_files, "sentences": len(rows)},
+        "finance_labels": {"files": label_files, "sentences": len(rows), "skipped": skip_stats},
         "finance_train": {"sentences": len(train_rows), "groups": len({row["group_id"] for row in train_rows}), "type_counts": counts(train_rows)},
         "anchors": {
             "path": str(args.anchors) if args.anchors else "",
