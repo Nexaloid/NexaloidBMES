@@ -301,6 +301,43 @@ v4 首次跑 `plugin_integration_check` 时在 `团队计划前往\ufeff中国�
 | `check_nxbmes` | ✅ `gate_first_groups` 1553 |
 | `check_finance_entity_quality` | ✅ decoder F1 0.7889 / runtime margin 80 P 0.9035 F1 0.6126 |
 
+## 全量分层标注重训（v7，2026-11-27）
+
+补标完分层样本的剩余 8,921 句：`cls_full_labels.jsonl` 由 6,000 → **14,921 句 / 30,295 实体**
+（ORG 16,316、LOC 4,863、PER 3,017、TECH 1,022、PRODUCT 866…）。三套标签合计 25,421 句 →
+训练 22,438 / holdout 2,983（冻结 897 + 财联社旧样本 362 + 全区间 1,724）。
+
+| 模型 | dev F1 | test F1 | 冻结 holdout | 财联社 14–20 | 财联社 14–24 |
+|---|---:|---:|---:|---:|---:|
+| v6（16,500 句） | 0.7967 | 0.8623 | 0.7889 | 0.7635 | 0.7569* |
+| **v7（25,421 句）** | 0.7913 | 0.8442 | **0.7963** | **0.7927** | **0.7875** |
+
+\* v6 的 14–24 holdout 只有 701 句，v7 为 1,724 句，不可直接比；下表用同一 holdout 公平对比。
+
+同一 holdout 的运行时对比（margin 90，P≈0.91 档）：
+
+| holdout | v6 F1 | v7 F1 |
+|---|---:|---:|
+| 冻结 | 0.5946 | **0.6032** |
+| 财联社 14–24 | 0.5242 | **0.5682** |
+
+margin 80 下 v7 的 F1 更高（冻结 0.6165 / 全区间 0.5900），但精度降到 0.8856，低于发布门的 0.90，
+因此 v7 的推荐口径改为 **margin 90**：精度 0.9052 / 0.9132，F1 0.6032 / 0.5682。
+
+代价：通用 test F1 由 0.8623 回落到 0.8442，dev 基本持平——金融域数据量增至 3.4 倍后与通用域出现拉扯。
+这是金融专属产物的预期取舍，公开模型不受影响。
+
+### 产物（v7）
+
+| 项 | 值 |
+|---|---|
+| 模型 | `entity_finance_perceptron.json`（SHA `e3e6f358…`，26.0 MB） |
+| 产物 | `entity_bmes_finance.nxbmes`（SHA `76ba383f…`，64.6 MB，508,728 特征，1,793 组） |
+| `plugin_integration_check` | ✅ dev precision 0.935897 / test 0.913876 |
+| `check_nxbmes` | ✅ `gate_first_groups` 1793 |
+| `check_finance_entity_quality` | ✅ decoder F1 0.7963；runtime margin 90 P 0.9052 / F1 0.6032 |
+
+
 
 
 
