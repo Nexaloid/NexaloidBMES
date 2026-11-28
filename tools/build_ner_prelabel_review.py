@@ -48,6 +48,11 @@ def spans_from_ids(offsets, labels, id2label, drop_labels):
             if current:
                 spans.append(current)
             current = [start, end, label[2:]]
+        elif label.startswith("S-"):
+            if current:
+                spans.append(current)
+                current = None
+            spans.append([start, end, label[2:]])
         elif label.startswith("I-") and current and label[2:] == current[2]:
             current[1] = end
         else:
@@ -61,7 +66,8 @@ def spans_from_ids(offsets, labels, id2label, drop_labels):
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Build review input from NER pre-labels.")
-    parser.add_argument("--model", type=Path, required=True)
+    parser.add_argument("--model", type=Path, action="append", required=True,
+                        help="one or more NER models; their spans are unioned")
     parser.add_argument("--input", type=Path, required=True, help="JSONL with text or title/content")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--limit", type=int, default=1000, help="max sentences to emit")
@@ -75,9 +81,7 @@ def main() -> int:
     parser.add_argument("--without-entities", type=int, default=0, help="cap on sentences without NER spans")
     args = parser.parse_args()
 
-    tokenizer = AutoTokenizer.from_pretrained(args.model, use_fast=True)
-    model = AutoModelForTokenClassification.from_pretrained(args.model).to(args.device).eval()
-    id2label = model.config.id2label
+    tokenizer = AutoTokenizer.from_pretrained(args.model[0], use_fast=True)
 
     sentences: list[str] = []
     for raw in args.input.read_text(encoding="utf-8").splitlines():
@@ -90,23 +94,32 @@ def main() -> int:
             text = " ".join(str(row.get(field) or "") for field in ("title", "content") if row.get(field))
             sentences.extend(split_sentences(text, args.min_chars, args.max_chars))
 
-    predictions = []
-    for index in range(0, len(sentences), args.batch_size):
-        batch = sentences[index:index + args.batch_size]
-        encoded = tokenizer(
-            batch,
-            return_offsets_mapping=True,
-            padding=True,
-            truncation=True,
-            max_length=args.max_length,
-            return_tensors="pt",
-        )
-        offsets = encoded.pop("offset_mapping").tolist()
-        encoded = {key: value.to(args.device) for key, value in encoded.items()}
-        with torch.no_grad():
-            logits = model(**encoded).logits
-        for row_offsets, row_ids in zip(offsets, logits.argmax(-1).tolist()):
-            predictions.append(spans_from_ids(row_offsets, row_ids, id2label, DATE_TIME_LABELS))
+    union: list[set[tuple[int, int, str]]] = [set() for _ in sentences]
+    for model_dir in args.model:
+        tokenizer = AutoTokenizer.from_pretrained(model_dir, use_fast=True)
+        model = AutoModelForTokenClassification.from_pretrained(model_dir).to(args.device).eval()
+        id2label = model.config.id2label
+        for index in range(0, len(sentences), args.batch_size):
+            batch = sentences[index:index + args.batch_size]
+            encoded = tokenizer(
+                batch,
+                return_offsets_mapping=True,
+                padding=True,
+                truncation=True,
+                max_length=args.max_length,
+                return_tensors="pt",
+            )
+            offsets = encoded.pop("offset_mapping").tolist()
+            encoded = {key: value.to(args.device) for key, value in encoded.items()}
+            with torch.no_grad():
+                logits = model(**encoded).logits
+            for position_offset, (offset, row_ids) in enumerate(
+                zip(offsets, logits.argmax(-1).tolist())
+            ):
+                position = index + position_offset
+                for start, end, entity_type in spans_from_ids(offset, row_ids, id2label, DATE_TIME_LABELS):
+                    union[position].add((start, end, entity_type))
+    predictions = [sorted(spans) for spans in union]
 
     with_spans = [i for i, spans in enumerate(predictions) if spans]
     without = [i for i, spans in enumerate(predictions) if not spans]

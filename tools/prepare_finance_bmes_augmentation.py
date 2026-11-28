@@ -145,11 +145,8 @@ def main() -> int:
         "holdout_percent": args.holdout_percent,
         "dev_test_unchanged": True,
     }
-    (args.out_dir / "augmentation.json").write_text(
-        json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
-        encoding="utf-8",
-        newline="\n",
-    )
+    with (args.out_dir / "augmentation.json").open("w", encoding="utf-8", newline="\n") as manifest_out:
+        manifest_out.write(json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
     print(f"finance_train\t{len(train_rows)}")
     print(f"finance_holdout\t{len(holdout_rows)}")
     print(f"base_train\t{sum(1 for _ in (args.base_dir / 'train.jsonl').open(encoding='utf-8'))}")

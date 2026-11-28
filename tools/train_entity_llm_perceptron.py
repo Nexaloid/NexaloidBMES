@@ -534,11 +534,8 @@ def main() -> int:
         "weights": weights,
     }
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(
-        json.dumps(artifact, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n",
-        encoding="utf-8",
-        newline="\n",
-    )
+    with out.open("w", encoding="utf-8", newline="\n") as artifact_out:
+        artifact_out.write(json.dumps(artifact, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n")
     for split in ("train", "dev", "test"):
         print_metrics(split, metrics[split])
     print(f"features\t{artifact['feature_count']}")

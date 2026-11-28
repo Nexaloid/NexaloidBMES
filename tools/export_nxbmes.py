@@ -204,11 +204,8 @@ def nxdict_blob(words: list[str], score: float) -> bytes:
         root = Path(tmp)
         source = root / "words.tsv"
         artifact = root / "words.nxdict"
-        source.write_text(
-            "".join(f"{word}\t{score}\n" for word in words),
-            encoding="utf-8",
-            newline="\n",
-        )
+        with source.open("w", encoding="utf-8", newline="\n") as handle:
+            handle.write("".join(f"{word}\t{score}\n" for word in words))
         build_nxdict(source, artifact, allow_hash_words=True)
         blob = artifact.read_bytes()
         return blob + b"\0" * (-len(blob) % 8)
@@ -325,7 +322,7 @@ def main() -> int:
     args.out.write_bytes(payload)
     digest = hashlib.sha256(payload).hexdigest()
     args.out.with_suffix(args.out.suffix + ".sha256").write_text(
-        f"{digest}  {args.out.name}\n", encoding="utf-8", newline="\n"
+        f"{digest}  {args.out.name}\n", encoding="utf-8"
     )
     manifest = {
         "schema": "nexaloid.bmes_manifest.v1",
@@ -375,11 +372,8 @@ def main() -> int:
             split: model["metrics"][split]["overall"] for split in ("dev", "test")
         },
     }
-    args.manifest.write_text(
-        json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
-        encoding="utf-8",
-        newline="\n",
-    )
+    with args.manifest.open("w", encoding="utf-8", newline="\n") as handle:
+        handle.write(json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2) + "\n")
     print(f"features\t{len(records)}")
     print(f"lexicons\t{len(general_words)}\t{len(entity_words)}")
     print(f"proposal_gate\t{gate_pair_count}\t{gate_triple_count}\t{len(gate_slots)}")
