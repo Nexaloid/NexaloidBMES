@@ -37,6 +37,11 @@ def extract_spans(offsets, labels, type_map: dict[str, str], keep: set[str]):
             if current:
                 spans.append(current)
             current = [start, end, label[2:]]
+        elif label.startswith("S-"):
+            if current:
+                spans.append(current)
+                current = None
+            spans.append([start, end, label[2:]])
         elif label.startswith("I-") and current and label[2:] == current[2]:
             current[1] = end
         else:
