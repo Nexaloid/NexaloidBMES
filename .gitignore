@@ -19,5 +19,3 @@ build/
 .env.*
 !.env.example
 
-# Generated finance artifact (byte-identical rebuild from data/tasks/entity_finance)
-data/releases/bmes-finance/
