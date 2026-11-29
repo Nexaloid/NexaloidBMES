@@ -11,6 +11,8 @@ from pathlib import Path
 from lexicon import load_lexicon
 from nxdict_builder import build as build_nxdict
 
+ROOT = Path(__file__).resolve().parents[1]
+
 
 MAGIC = b"NXBMES01"
 HEADER_V1 = "<8sIIIIII"
@@ -246,6 +248,8 @@ def main() -> int:
     gazetteer = model.get("gazetteer") or {}
     max_word_len = int(gazetteer["max_word_len"])
     lexicon_path = Path(gazetteer["path"])
+    if not lexicon_path.is_absolute():
+        lexicon_path = ROOT / lexicon_path
     if sha256(lexicon_path) != gazetteer["sha256"]:
         raise SystemExit("gazetteer hash mismatch")
     general_words = sorted(
