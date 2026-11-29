@@ -369,7 +369,7 @@ def main() -> int:
         "inputs": {
             "model": args.model.as_posix(),
             "model_sha256": sha256(args.model),
-            "gazetteer": lexicon_path.as_posix(),
+            "gazetteer": str(gazetteer["path"]),
             "gazetteer_sha256": sha256(lexicon_path),
         },
         "quality": {
