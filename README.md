@@ -55,7 +55,10 @@ python tools/check_nxbmes.py `
   --manifest data/releases/bmes-public/entity_bmes_perceptron.manifest.json `
   --min-feature-count 14000 --min-general-count 74000 --min-entity-count 6900
 python tools/plugin_integration_check.py --nexaloid-dir ..\Nexaloid
+python tools/entity_batch_benchmark.py
 ```
+
+`plugin_integration_check.py` builds the provider, asserts it is byte-identical to the copy in `Nexaloid/tools/`, checks precision and recall floors, and proves serial and 8-thread batch runs agree token for token. `entity_batch_benchmark.py` measures what `thread_safe` buys.
 
 ## Runtime Limits
 
@@ -64,6 +67,11 @@ supports up to 65,535 groups; `check_nxbmes.py` prints `gate_first_groups`
 and rejects artifacts above that bound. Models with a few hundred groups are
 normal once the entity lexicon grows, so do not assume the older 255-group
 ceiling.
+
+The gate's **slot capacity** is separate and is fixed at export time: when the context-refined
+pattern set outgrows it the provider fails to initialise rather than degrading. `check_nxbmes.py`
+prints `proposal_gate used=N/capacity` and warns below 10% headroom. The public artifact currently
+uses 16 of 32 slots.
 
 ## Rebuild Model
 
@@ -111,10 +119,16 @@ zig build-lib -O ReleaseFast -mcpu baseline -dynamic -lc --name nexaloid_plugin_
 Load it from Nexaloid:
 
 ```json
-{"artifact":"data/entity/entity_bmes_perceptron.nxbmes","score_per_char":3.0,"edge_penalty":10.0,"min_margin":35.0,"min_chars":2,"max_chars":64,"flags":4}
+{"artifact":"data/entity/entity_bmes_perceptron.nxbmes","score_per_char":3.0,"edge_penalty":10.0,"min_margin":35.0,"min_chars":2,"max_chars":64,"flags":4,"thread_safe":true}
 ```
 
-The plugin mmaps one self-contained `.nxbmes` containing hashed perceptron weights plus general/entity NXDICT tries. Candidates below `min_margin` or already present in the general lexicon are rejected; accepted scores use the normalized model margin rather than entity length and are capped at `400`. Unicode whitespace and punctuation are hard boundaries, except internal `·`, `-`, `‐`, `‑`, `&`, and `/` between letters or digits. It uses CandidateProvider ABI v2 to reuse the core scanner's character view. Loading any plugin currently serializes Nexaloid batch tokenization.
+`manifest["runtime"]` carries these values, and the Python and Node bindings build the config for you (`entity_plugin_config()` / `entityPluginConfig()`), so callers should not repeat literals; `check_nxbmes.py` diffs that block against the plugin's compiled-in constants.
+
+Pass JSON rather than a bare artifact path: `thread_safe` can only be declared in the config. The provider holds no mutable state after init (the model is read-only and decoder scratch is per call), so it is safe to declare, and without it the core keeps batch tokenization on one worker — measured 1.26x slower on an 8-thread batch over 11,790 texts. `tools/entity_batch_benchmark.py` reproduces that number.
+
+The plugin mmaps one self-contained `.nxbmes` containing hashed perceptron weights plus general/entity NXDICT tries. Candidates below `min_margin` or already present in the general lexicon are rejected; accepted scores use the normalized model margin rather than entity length and are capped at `400`. Unicode whitespace and punctuation are hard boundaries, except internal `·`, `-`, `‐`, `‑`, `&`, and `/` between letters or digits. It uses CandidateProvider ABI v2 to reuse the core scanner's character view.
+
+The two conservative filters (`min_margin` and the proposal gate) make this a precision instrument: measured runtime precision is `0.9355`/`0.9204` (dev/test) with recall `0.1815`/`0.1946`, against a model whose own test F1 is `0.8650`. `plugin_integration_check.py` enforces a floor on both sides so the feature cannot silently decay into a no-op.
 
 ## Release for Nexaloid
 

@@ -14,6 +14,13 @@ ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_MIN_MARGIN = 35.0
 ALLOWED_CONNECTORS = {"·", "-", "‐", "‑", "&", "/"}
 
+import bmes_params  # noqa: E402
+
+GATES = bmes_params.GATES
+# The provider holds no mutable state after init, so the host may fan batch work out
+# across workers. Passed in the config because thread-safety is not part of the plugin ABI.
+PLUGIN_CONFIG = {"thread_safe": bmes_params.RUNTIME["thread_safe"]}
+
 
 def plugin_name() -> str:
     if sys.platform == "win32":
@@ -91,6 +98,9 @@ def main() -> int:
         type=Path,
         default=ROOT / "data" / "tasks" / "entity_release_combined" / "entity_release_perceptron.json",
     )
+    parser.add_argument("--min-precision", type=float, default=GATES["min_runtime_precision"])
+    parser.add_argument("--min-recall", type=float, default=GATES["min_runtime_recall"])
+    parser.add_argument("--min-tp", type=int, default=GATES["min_runtime_tp"])
     args = parser.parse_args()
 
     for text, index in (("甲·乙", 1), ("A-B", 1), ("A‐B", 1), ("A‑B", 1), ("A&B", 1), ("A/B", 1)):
@@ -146,7 +156,9 @@ def main() -> int:
         )
         tokenizer = Tokenizer(dict_path=Path(tmp) / "missing.tsv")
         try:
-            tokenizer.load_plugin(plugin, json.dumps({"artifact": str(args.artifact)}))
+            tokenizer.load_plugin(
+                plugin, json.dumps({"artifact": str(args.artifact), **PLUGIN_CONFIG})
+            )
             for text, expected in (
                 ("团队计划前往云海数据研究院开展调研。", "云海数据研究院"),
                 ("欧盟委员会发布公告。", "欧盟委员会"),
@@ -186,10 +198,12 @@ def main() -> int:
             entity_lexicon = set(gazetteer["training_entity_words"])
             for split in ("dev", "test"):
                 true_positive = false_positive = false_negative = 0
+                batch_texts: list[str] = []
                 path = args.model.parent / f"{split}.jsonl"
                 for raw in path.read_text(encoding="utf-8").splitlines():
                     row = json.loads(raw)
                     text = row["text"]
+                    batch_texts.append(text)
                     gold = {(start, end) for start, end, _ in row["spans"]}
                     # Mirror the runtime: the plugin decodes maximal non-boundary
                     # segments independently, so features must be built per segment
@@ -230,12 +244,35 @@ def main() -> int:
                     false_positive += len(actual - gold)
                     false_negative += len(gold - actual)
                 precision = true_positive / (true_positive + false_positive)
-                assert precision >= 0.90, (split, precision)
-                assert true_positive >= 700, (split, true_positive)
+                recall = true_positive / (true_positive + false_negative)
+                assert precision >= args.min_precision, (split, precision)
+                assert true_positive >= args.min_tp, (split, true_positive)
+                # The plugin is deliberately precision-first, which costs recall. Without a
+                # floor, a future tuning pass could turn the feature into a silent no-op and
+                # every other gate would still pass.
+                assert recall >= args.min_recall, (
+                    split,
+                    recall,
+                    f"below the {args.min_recall} runtime recall floor",
+                )
                 print(
                     f"{split}_runtime\ttp={true_positive}\tfp={false_positive}\tfn={false_negative}"
-                    f"\tprecision={precision:.6f}"
+                    f"\tprecision={precision:.6f}\trecall={recall:.6f}"
                 )
+
+                # Thread-safety check: batch work may be split across workers only because
+                # the provider keeps no mutable state. Serial and parallel runs must agree
+                # token for token, which also proves the per-call scratch is independent.
+                serial = [
+                    [(t.text, t.start_char, t.end_char) for t in tokenizer.tokenize(text)]
+                    for text in batch_texts
+                ]
+                parallel = tokenizer.tokenize_batch(batch_texts, thread_count=8)
+                parallel_flat = [
+                    [(t.text, t.start_char, t.end_char) for t in tokens] for tokens in parallel
+                ]
+                assert parallel_flat == serial, f"{split}: parallel batch diverged from serial"
+                print(f"{split}_thread_safe\t{len(batch_texts)} texts identical at 1 and 8 threads")
         finally:
             tokenizer.close()
 

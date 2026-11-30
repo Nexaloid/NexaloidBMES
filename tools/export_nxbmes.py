@@ -8,6 +8,7 @@ import struct
 import tempfile
 from pathlib import Path
 
+import bmes_params
 from lexicon import load_lexicon
 from nxdict_builder import build as build_nxdict
 
@@ -325,8 +326,10 @@ def main() -> int:
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_bytes(payload)
     digest = hashlib.sha256(payload).hexdigest()
+    # newline="\n": Path.write_text defaults to os.linesep, which would rewrite the
+    # checked-in LF files as CRLF on Windows and make every export a spurious diff.
     args.out.with_suffix(args.out.suffix + ".sha256").write_text(
-        f"{digest}  {args.out.name}\n", encoding="utf-8"
+        f"{digest}  {args.out.name}\n", encoding="utf-8", newline="\n"
     )
     manifest = {
         "schema": "nexaloid.bmes_manifest.v1",
@@ -337,6 +340,10 @@ def main() -> int:
         "feature_count": len(records),
         "feature_record_size": struct.calcsize(FEATURE),
         "states": list(STATES),
+        # What the plugin is tuned to do, and the config callers should pass. Bindings build
+        # their config from this block instead of repeating literals; check_nxbmes.py diffs
+        # it against the Zig source so the manifest cannot describe a different binary.
+        "runtime": dict(bmes_params.RUNTIME),
         "distribution": {
             "scope": args.distribution,
             "license_spdx": args.license_spdx,
@@ -352,6 +359,11 @@ def main() -> int:
             "triple_count": gate_triple_count,
             "capacity": len(gate_slots),
             "hash": "multiply-xorshift64",
+            # The gate's slot capacity is fixed at export time: when the context-refined
+            # pattern set outgrows it, the provider fails to init rather than degrading.
+            # Recorded so the headroom is visible before that happens.
+            "slots_used": gate_pair_count + gate_triple_count,
+            "headroom": len(gate_slots) - (gate_pair_count + gate_triple_count),
         },
         "entity_gate": {
             "algorithm": "aho-corasick",

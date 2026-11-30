@@ -34,8 +34,10 @@
   "proposal_gate": {
     "capacity": 32,
     "hash": "multiply-xorshift64",
+    "headroom": 16,
     "min_delta": 7.0,
     "pair_count": 4,
+    "slots_used": 16,
     "strategy": "context-refined",
     "triple_count": 12,
     "weak_pair_context_delta": 0.4
@@ -57,6 +59,18 @@
       "recall": 0.831888,
       "tp": 3261
     }
+  },
+  "runtime": {
+    "abi_version": 2,
+    "edge_penalty": 10.0,
+    "flags": 4,
+    "max_candidate_score": 400.0,
+    "max_chars": 64,
+    "min_chars": 2,
+    "min_margin": 35.0,
+    "plugin_version": "0.3.0",
+    "score_per_char": 3.0,
+    "thread_safe": true
   },
   "schema": "nexaloid.bmes_manifest.v1",
   "states": [

@@ -4,9 +4,11 @@ import argparse
 import hashlib
 import json
 import math
+import re
 import struct
 from pathlib import Path
 
+import bmes_params
 from export_nxbmes import (
     FEATURE,
     HEADER,
@@ -17,6 +19,38 @@ from export_nxbmes import (
     fnv1a64,
     gate_hash,
 )
+
+
+def plugin_defaults(source: Path) -> dict[str, object]:
+    """Read the compiled-in runtime defaults straight out of the Zig plugin."""
+    text = source.read_text(encoding="utf-8")
+    patterns = {
+        "score_per_char": r"const default_score_per_char: f32 = (-?[\d.]+);",
+        "edge_penalty": r"const default_edge_penalty: f32 = (-?[\d.]+);",
+        "min_margin": r"const default_min_margin: f32 = (-?[\d.]+);",
+        "max_candidate_score": r"const max_candidate_score: f32 = (-?[\d.]+);",
+        "min_chars": r"const default_min_chars: u32 = (\d+);",
+        "max_chars": r"const default_max_chars: u32 = (\d+);",
+        "flags": r"const default_flags: u16 = (\d+);",
+        "abi_version": r"const abi_version = (\d+);",
+    }
+    found: dict[str, object] = {}
+    for name, pattern in patterns.items():
+        match = re.search(pattern, text)
+        if match is None:
+            raise SystemExit(f"check failed: {name} not found in {source}")
+        found[name] = float(match.group(1)) if "." in match.group(1) else int(match.group(1))
+    version = re.search(r'\.version = "([\d.]+)",', text)
+    if version is None:
+        raise SystemExit(f"check failed: plugin version not found in {source}")
+    found["plugin_version"] = version.group(1)
+    # The provider may only be declared thread_safe while it holds no mutable instance
+    # state. Decoder scratch used to live on the plugin, which is exactly the pattern this
+    # catches if it ever comes back.
+    found["holds_instance_scratch"] = bool(
+        re.search(r"plugin\.scratch|scratch:\s*Scratch\s*=", text)
+    )
+    return found
 
 
 def check_nxdict(blob: bytes) -> int:
@@ -59,6 +93,7 @@ def main() -> int:
     parser.add_argument("--min-feature-count", type=int, default=70_000)
     parser.add_argument("--min-general-count", type=int, default=10_000)
     parser.add_argument("--min-entity-count", type=int, default=100)
+    parser.add_argument("--plugin-source", type=Path, default=bmes_params.PLUGIN_SOURCE)
     args = parser.parse_args()
 
     payload = args.artifact.read_bytes()
@@ -193,6 +228,46 @@ def main() -> int:
     assert distribution["scope"] in {"internal", "public"}
     if distribution["scope"] == "public":
         assert distribution["license_spdx"] != "NOASSERTION"
+
+    # The manifest must describe the binary that ships with it. Before this block the
+    # plugin defaults existed only as Zig constants, so docs, bindings and checks each
+    # repeated literals and could drift silently.
+    runtime = manifest.get("runtime")
+    assert runtime is not None, "manifest is missing the runtime block; re-run export_nxbmes.py"
+    assert runtime == bmes_params.RUNTIME, "manifest runtime drifted from bmes_params.RUNTIME"
+    if args.plugin_source.exists():
+        defaults = plugin_defaults(args.plugin_source)
+        for key in ("score_per_char", "edge_penalty", "min_margin", "max_candidate_score",
+                    "min_chars", "max_chars", "flags", "abi_version", "plugin_version"):
+            assert defaults[key] == bmes_params.RUNTIME[key], (
+                f"plugin {key} {defaults[key]!r} != bmes_params.RUNTIME {bmes_params.RUNTIME[key]!r}"
+            )
+        assert not defaults["holds_instance_scratch"], (
+            "the plugin holds mutable instance scratch, so it cannot be declared thread_safe"
+        )
+        assert bmes_params.RUNTIME["thread_safe"] is True
+        print(
+            f"plugin_defaults\tmin_margin={defaults['min_margin']}"
+            f"\tabi_version={defaults['abi_version']}\tplugin_version={defaults['plugin_version']}"
+            f"\tthread_safe={bmes_params.RUNTIME['thread_safe']}"
+        )
+    else:
+        print(f"plugin_defaults\tskipped\t{args.plugin_source} not found")
+
+    # The proposal gate's slot capacity is baked into the artifact; overflowing it turns
+    # into an init failure, so surface the margin while there is still room to raise it.
+    if version == 2:
+        gate = manifest["proposal_gate"]
+        used = gate.get("slots_used", gate["pair_count"] + gate["triple_count"])
+        headroom = (gate["capacity"] - used) / gate["capacity"]
+        print(f"proposal_gate\tused={used}/{gate['capacity']}\theadroom={headroom:.2%}")
+        if headroom < bmes_params.GATES["min_proposal_gate_headroom"]:
+            print(
+                f"WARNING\tproposal gate headroom {headroom:.2%} is below "
+                f"{bmes_params.GATES['min_proposal_gate_headroom']:.0%}; raise the gate capacity "
+                "at export time before adding more entity terms"
+            )
+
     print("nxbmes_ok")
     print(f"sha256\t{digest}")
     return 0
