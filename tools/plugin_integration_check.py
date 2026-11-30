@@ -277,25 +277,42 @@ def main() -> int:
             tokenizer.close()
 
         artifact_bytes = args.artifact.read_bytes()
+        version = struct.unpack_from("<I", artifact_bytes, 8)[0]
+        header_size = struct.calcsize("<8s14I")
         misaligned = bytearray(artifact_bytes)
         struct.pack_into("<I", misaligned, 20, struct.unpack_from("<I", misaligned, 20)[0] + 1)
         feature_count = struct.unpack_from("<I", artifact_bytes, 12)[0]
         general_len = struct.unpack_from("<I", artifact_bytes, 20)[0]
-        entity_offset = struct.calcsize("<8s14I") + feature_count * 32 + general_len
-        code_count, state_count = struct.unpack_from("<2I", artifact_bytes, entity_offset + 8)
-        check_offset = entity_offset + 20 + (code_count + state_count) * 4
-        checks = struct.unpack_from(f"<{state_count}I", artifact_bytes, check_offset)
-        check_index = next(index for index, value in enumerate(checks) if index and value)
-        bad_parent = bytearray(artifact_bytes)
-        struct.pack_into("<I", bad_parent, check_offset + check_index * 4, state_count + 1)
         nan_weight = bytearray(artifact_bytes)
-        struct.pack_into("<f", nan_weight, struct.calcsize("<8s14I") + 8, float("nan"))
-        for name, payload in (
+        struct.pack_into("<f", nan_weight, header_size + 8, float("nan"))
+
+        vectors: list[tuple[str, bytes]] = [
             ("truncated", artifact_bytes[:64]),
-            ("misaligned", misaligned),
-            ("bad-dat-parent", bad_parent),
-            ("nan-weight", nan_weight),
-        ):
+            ("misaligned", bytes(misaligned)),
+            ("nan-weight", bytes(nan_weight)),
+        ]
+        if version >= 3:
+            # v3 keeps the DAT arrays inside a zlib stream, so the v2 offsets no longer point
+            # at them. Corrupt the compressed stream instead: the loader must reject it on
+            # the size check rather than adopt a half-decoded lexicon.
+            blob_start = header_size + feature_count * 32
+            corrupted = bytearray(artifact_bytes)
+            corrupted[blob_start + 12] ^= 0xFF
+            vectors.append(("corrupt-lexicon-stream", bytes(corrupted)))
+            bad_length = bytearray(artifact_bytes)
+            struct.pack_into("<I", bad_length, blob_start, 0xFFFFFF)
+            vectors.append(("lexicon-length-mismatch", bytes(bad_length)))
+        else:
+            entity_offset = header_size + feature_count * 32 + general_len
+            code_count, state_count = struct.unpack_from("<2I", artifact_bytes, entity_offset + 8)
+            check_offset = entity_offset + 20 + (code_count + state_count) * 4
+            checks = struct.unpack_from(f"<{state_count}I", artifact_bytes, check_offset)
+            check_index = next(index for index, value in enumerate(checks) if index and value)
+            bad_parent = bytearray(artifact_bytes)
+            struct.pack_into("<I", bad_parent, check_offset + check_index * 4, state_count + 1)
+            vectors.append(("bad-dat-parent", bytes(bad_parent)))
+
+        for name, payload in vectors:
             bad_artifact = Path(tmp) / f"{name}.nxbmes"
             bad_artifact.write_bytes(payload)
             tokenizer = Tokenizer(dict_path=Path(tmp) / "missing.tsv")
@@ -308,6 +325,7 @@ def main() -> int:
                     raise AssertionError(f"{name} artifact was accepted")
             finally:
                 tokenizer.close()
+        print(f"corrupt_artifacts_rejected\t{len(vectors)}\t(artifact v{version})")
     print("plugin_integration_ok")
     return 0
 

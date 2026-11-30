@@ -6,6 +6,7 @@ import hashlib
 import json
 import struct
 import tempfile
+import zlib
 from pathlib import Path
 
 import bmes_params
@@ -238,6 +239,13 @@ def main() -> int:
     )
     parser.add_argument("--license-spdx", default="NOASSERTION")
     parser.add_argument("--proposal-min-delta", type=float, default=7.0)
+    parser.add_argument(
+        "--compress-lexicons",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Store the lexicon blobs zlib-compressed (nxbmes.v3). Lexicons are ~87%% of the "
+        "artifact, so this is where size actually comes from.",
+    )
     args = parser.parse_args()
 
     if args.distribution == "public" and args.license_spdx.strip() in {"", "NOASSERTION"}:
@@ -287,15 +295,42 @@ def main() -> int:
     entity_gate_failure, entity_gate_output = build_entity_gate(
         entity_blob, entity_gate_words, entity_gate_min_chars
     )
+
+    # Size work is dominated by the two lexicon blobs, not the weights: measured on the
+    # public model, the general lexicon is 80.5% of the artifact and the feature records
+    # only 4.2%, so quantizing weights would save 1.3% while wasting the real win. The
+    # blobs are DAT tries with long runs of zeroes and compress well.
+    #
+    # v3 keeps the header layout identical and changes only the blob encoding:
+    #   [u64 raw_len][zlib bytes]
+    # v1/v2 stay loadable so already-published domain bundles keep working.
+    if args.compress_lexicons:
+        artifact_version = 3
+
+        def stored_blob(raw: bytes) -> bytes:
+            # [u32 raw_len][u32 compressed_len][zlib bytes][padding to 8]
+            # Both lengths are explicit so the loader inflates exactly the stream and never
+            # trips over the padding that keeps the following u64 tables aligned.
+            payload = zlib.compress(raw, 9)
+            stored = struct.pack("<II", len(raw), len(payload)) + payload
+            return stored + b"\0" * (-len(stored) % 8)
+
+        general_stored = stored_blob(general_blob)
+        entity_stored = stored_blob(entity_blob)
+    else:
+        artifact_version = 2
+        general_stored = general_blob
+        entity_stored = entity_blob
+
     payload = bytearray(
         struct.pack(
             HEADER,
             MAGIC,
-            2,
+            artifact_version,
             len(records),
             max_word_len,
-            len(general_blob),
-            len(entity_blob),
+            len(general_stored),
+            len(entity_stored),
             struct.calcsize(FEATURE),
             len(gate_slots),
             gate_pair_count + gate_triple_count,
@@ -309,8 +344,8 @@ def main() -> int:
     )
     for record in records:
         payload += struct.pack(FEATURE, *record)
-    payload += general_blob
-    payload += entity_blob
+    payload += general_stored
+    payload += entity_stored
     payload += struct.pack(f"<{len(gate_slots)}Q", *gate_slots)
     for record in pair_table:
         payload += struct.pack("<Q", record[0])
@@ -334,7 +369,16 @@ def main() -> int:
     manifest = {
         "schema": "nexaloid.bmes_manifest.v1",
         "artifact": args.out.as_posix(),
-        "artifact_format": "nxbmes.v2",
+        "artifact_format": f"nxbmes.v{artifact_version}",
+        "lexicon_compression": "zlib" if args.compress_lexicons else "none",
+        "lexicon_raw_bytes": {
+            "general": len(general_blob),
+            "entity": len(entity_blob),
+        },
+        "lexicon_stored_bytes": {
+            "general": len(general_stored),
+            "entity": len(entity_stored),
+        },
         "artifact_sha256": digest,
         "feature_hash": "fnv1a64",
         "feature_count": len(records),

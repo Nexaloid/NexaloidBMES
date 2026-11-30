@@ -433,8 +433,15 @@ const Model = struct {
     entity_gate: EntityGate,
     pair_features: NgramTable,
     triple_features: NgramTable,
+    /// Decompressed lexicon blobs for nxbmes.v3. v2 artifacts point straight into the
+    /// mapping instead, so these stay null there.
+    owned_blobs: [2]?[]u8 = .{ null, null },
 
     fn deinit(self: *Model) void {
+        for (&self.owned_blobs) |*blob| {
+            if (blob.*) |data| allocator.free(data);
+            blob.* = null;
+        }
         self.proposal_gate.deinit();
         self.entity.deinit();
         self.general.deinit();
@@ -687,6 +694,18 @@ export fn nx_plugin_get_info(plugin_ptr: ?*anyopaque, out_info: ?*NxPluginInfo) 
     return 0;
 }
 
+// Static defaults for the provider's tunable keys. Exported so callers can discover the
+// schema instead of reading it out of a README; the artifact path and thread_safe are
+// supplied by the host and are deliberately absent.
+const default_config_json =
+    "{\"score_per_char\":3.0,\"edge_penalty\":10.0,\"min_margin\":35.0," ++
+    "\"min_chars\":2,\"max_chars\":64,\"flags\":4}";
+
+export fn nx_plugin_default_config_json(out_json: *?[*:0]const u8) c_int {
+    out_json.* = default_config_json;
+    return 0;
+}
+
 export fn nx_plugin_provide_candidates(
     plugin_ptr: ?*anyopaque,
     input: ?*const NxPluginInput,
@@ -771,14 +790,29 @@ fn loadModel(path_z: [*:0]const u8) !Model {
     const pair_count = readU32(data, &offset) orelse return error.BadArtifact;
     const triple_capacity = readU32(data, &offset) orelse return error.BadArtifact;
     const triple_count = readU32(data, &offset) orelse return error.BadArtifact;
-    if (version != 2 or record_size != @sizeOf(FeatureRecord) or max_word_len < 2 or
+    if (version != 2 and version != 3) return error.BadArtifact;
+    if (record_size != @sizeOf(FeatureRecord) or max_word_len < 2 or
         gate_capacity < 2 or !std.math.isPowerOfTwo(gate_capacity) or gate_count > gate_capacity or
         entity_gate_count == 0 or entity_gate_min_chars < 2 or
         pair_capacity < 2 or !std.math.isPowerOfTwo(pair_capacity) or pair_count > pair_capacity / 2 or
         triple_capacity < 2 or !std.math.isPowerOfTwo(triple_capacity) or triple_count > triple_capacity / 2) return error.BadArtifact;
     const features = sliceAs(FeatureRecord, data, &offset, feature_count) orelse return error.BadArtifact;
-    const general_data = sliceBytes(data, &offset, general_len) orelse return error.BadArtifact;
-    const entity_data = sliceBytes(data, &offset, entity_len) orelse return error.BadArtifact;
+
+    // v3 stores each lexicon blob as [u64 raw_len][zlib bytes] and keeps the header layout
+    // unchanged, so only these two sections differ from v2. Lexicons are ~87% of the
+    // artifact, which is why compressing them is where the size actually comes from.
+    const general_stored = sliceBytes(data, &offset, general_len) orelse return error.BadArtifact;
+    const entity_stored = sliceBytes(data, &offset, entity_len) orelse return error.BadArtifact;
+    var owned_blobs: [2]?[]u8 = .{ null, null };
+    errdefer for (&owned_blobs) |*blob| if (blob.*) |owned| allocator.free(owned);
+    const general_data = if (version >= 3) blk: {
+        owned_blobs[0] = try inflateBlob(general_stored);
+        break :blk owned_blobs[0].?;
+    } else general_stored;
+    const entity_data = if (version >= 3) blk: {
+        owned_blobs[1] = try inflateBlob(entity_stored);
+        break :blk owned_blobs[1].?;
+    } else entity_stored;
     const gate_slots = sliceAs(u64, data, &offset, gate_capacity) orelse return error.BadArtifact;
     const pair_keys = sliceAs(u64, data, &offset, pair_capacity) orelse return error.BadArtifact;
     const triple_keys = sliceAs(u64, data, &offset, triple_capacity) orelse return error.BadArtifact;
@@ -829,10 +863,43 @@ fn loadModel(path_z: [*:0]const u8) !Model {
         .entity_gate = EntityGate.init(entity),
         .pair_features = .{ .keys = pair_keys, .weights = pair_features },
         .triple_features = .{ .keys = triple_keys, .weights = triple_features },
+        .owned_blobs = owned_blobs,
     };
     model.fixed = initFixedFeatures(&model);
     model.char_features = try initCharFeatureIndex(&model);
     return model;
+}
+
+/// Upper bound on one decompressed lexicon blob, so a corrupt length prefix cannot ask for
+/// an arbitrary allocation.
+const max_blob_bytes: u64 = 1 << 30;
+
+/// Decode one nxbmes.v3 lexicon section:
+///   [u32 raw_len][u32 compressed_len][zlib bytes][padding to 8]
+/// Both lengths are explicit, so the padding that keeps the following u64 tables aligned is
+/// never fed to the decompressor.
+fn inflateBlob(blob: []const u8) ![]u8 {
+    if (blob.len < 12) return error.BadArtifact;
+    const raw_len = std.mem.readInt(u32, blob[0..4], .little);
+    const compressed_len = std.mem.readInt(u32, blob[4..8], .little);
+    if (raw_len == 0 or raw_len > max_blob_bytes) return error.BadArtifact;
+    if (compressed_len == 0 or @as(usize, compressed_len) > blob.len - 8) return error.BadArtifact;
+    const expected: usize = @intCast(raw_len);
+
+    var input: std.Io.Reader = .fixed(blob[8 .. 8 + compressed_len]);
+    var output: std.Io.Writer.Allocating = .init(allocator);
+    errdefer output.deinit();
+    var window: [std.compress.flate.max_window_len]u8 = undefined;
+    var decoder: std.compress.flate.Decompress = .init(&input, .zlib, &window);
+    _ = decoder.reader.streamRemaining(&output.writer) catch return error.BadArtifact;
+    const raw = try output.toOwnedSlice();
+    // A size mismatch means the section was truncated or tampered with; every DAT offset
+    // downstream depends on this length being exact.
+    if (raw.len != expected) {
+        allocator.free(raw);
+        return error.BadArtifact;
+    }
+    return raw;
 }
 
 fn parseDict(data: []const u8) !Dict {

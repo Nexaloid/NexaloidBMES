@@ -6,6 +6,7 @@ import json
 import math
 import re
 import struct
+import zlib
 from pathlib import Path
 
 import bmes_params
@@ -51,6 +52,21 @@ def plugin_defaults(source: Path) -> dict[str, object]:
         re.search(r"plugin\.scratch|scratch:\s*Scratch\s*=", text)
     )
     return found
+
+
+LEXICON_BLOB_HEADER = struct.Struct("<II")
+
+
+def inflate_lexicon(stored: bytes) -> bytes:
+    """Decode one nxbmes.v3 lexicon section."""
+    if len(stored) < 12:
+        raise AssertionError("lexicon section too short")
+    raw_len, compressed_len = LEXICON_BLOB_HEADER.unpack_from(stored, 0)
+    if raw_len == 0 or compressed_len == 0 or 8 + compressed_len > len(stored):
+        raise AssertionError("lexicon section header is inconsistent")
+    raw = zlib.decompress(stored[8 : 8 + compressed_len])
+    assert len(raw) == raw_len, (len(raw), raw_len)
+    return raw
 
 
 def check_nxdict(blob: bytes) -> int:
@@ -103,7 +119,7 @@ def main() -> int:
     ).split()[0]
     assert digest == expected
     magic, version = struct.unpack_from("<8sI", payload, 0)
-    assert magic == MAGIC and version in {1, 2}
+    assert magic == MAGIC and version in {1, 2, 3}
     if version == 1:
         header_size = struct.calcsize(HEADER_V1)
         _, _, count, max_len, general_len, entity_len, record_size = struct.unpack_from(
@@ -145,11 +161,18 @@ def main() -> int:
         assert all(math.isfinite(value) for value in record[1:6])
     assert hashes == sorted(hashes) and len(hashes) == len(set(hashes))
     assert wanted <= found
-    general_count = check_nxdict(payload[offset : offset + general_len])
+    general_stored = payload[offset : offset + general_len]
     offset += general_len
-    entity_count = check_nxdict(payload[offset : offset + entity_len])
+    entity_stored = payload[offset : offset + entity_len]
     offset += entity_len
-    if version == 2:
+    # v3 stores each lexicon as [u32 raw_len][u32 compressed_len][zlib][padding], with the
+    # header length covering the whole section. Decompress before validating the DAT.
+    if version >= 3:
+        general_stored = inflate_lexicon(general_stored)
+        entity_stored = inflate_lexicon(entity_stored)
+    general_count = check_nxdict(general_stored)
+    entity_count = check_nxdict(entity_stored)
+    if version >= 2:
         assert gate_capacity >= 2 and gate_capacity & (gate_capacity - 1) == 0
         gate_slots = struct.unpack_from(f"<{gate_capacity}Q", payload, offset)
         offset += gate_capacity * 8
@@ -211,7 +234,7 @@ def main() -> int:
     assert manifest["general_lexicon_size"] == general_count
     assert manifest["entity_lexicon_size"] == entity_count
     assert manifest["artifact_format"] == f"nxbmes.v{version}"
-    if version == 2:
+    if version >= 2:
         gate = manifest["proposal_gate"]
         assert gate["capacity"] == gate_capacity
         assert gate["pair_count"] + gate["triple_count"] == gate_count
@@ -263,7 +286,7 @@ def main() -> int:
 
     # The proposal gate's slot capacity is baked into the artifact; overflowing it turns
     # into an init failure, so surface the margin while there is still room to raise it.
-    if version == 2:
+    if version >= 2:
         gate = manifest["proposal_gate"]
         used = gate.get("slots_used", gate["pair_count"] + gate["triple_count"])
         headroom = (gate["capacity"] - used) / gate["capacity"]

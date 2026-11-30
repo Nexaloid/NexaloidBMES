@@ -56,6 +56,7 @@ python tools/check_nxbmes.py `
   --min-feature-count 14000 --min-general-count 74000 --min-entity-count 6900
 python tools/plugin_integration_check.py --nexaloid-dir ..\Nexaloid
 python tools/entity_batch_benchmark.py
+python tools/check_lexicon_compression.py
 ```
 
 `plugin_integration_check.py` builds the provider, asserts it is byte-identical to the copy in `Nexaloid/tools/`, checks precision and recall floors, and proves serial and 8-thread batch runs agree token for token. `entity_batch_benchmark.py` measures what `thread_safe` buys.
@@ -124,11 +125,38 @@ Load it from Nexaloid:
 
 `manifest["runtime"]` carries these values, and the Python and Node bindings build the config for you (`entity_plugin_config()` / `entityPluginConfig()`), so callers should not repeat literals; `check_nxbmes.py` diffs that block against the plugin's compiled-in constants.
 
+The provider also exports `nx_plugin_default_config_json`, so the correct keys are discoverable at
+runtime instead of only in this README: `nx_plugin_default_config_at(engine, index, ...)` returns
+them, and the Python binding surfaces the same through `Tokenizer.plugins()`.
+
 Pass JSON rather than a bare artifact path: `thread_safe` can only be declared in the config. The provider holds no mutable state after init (the model is read-only and decoder scratch is per call), so it is safe to declare, and without it the core keeps batch tokenization on one worker — measured 1.26x slower on an 8-thread batch over 11,790 texts. `tools/entity_batch_benchmark.py` reproduces that number.
 
 The plugin mmaps one self-contained `.nxbmes` containing hashed perceptron weights plus general/entity NXDICT tries. Candidates below `min_margin` or already present in the general lexicon are rejected; accepted scores use the normalized model margin rather than entity length and are capped at `400`. Unicode whitespace and punctuation are hard boundaries, except internal `·`, `-`, `‐`, `‑`, `&`, and `/` between letters or digits. It uses CandidateProvider ABI v2 to reuse the core scanner's character view.
 
 The two conservative filters (`min_margin` and the proposal gate) make this a precision instrument: measured runtime precision is `0.9355`/`0.9204` (dev/test) with recall `0.1815`/`0.1946`, against a model whose own test F1 is `0.8650`. `plugin_integration_check.py` enforces a floor on both sides so the feature cannot silently decay into a no-op.
+
+## Artifact Format and Size
+
+The public artifact is `nxbmes.v3`: the two NXDICT lexicon blobs are stored as
+`[u32 raw_len][u32 compressed_len][zlib bytes][padding to 8]`, and the header layout is
+unchanged from v2. v2 artifacts still load, so already-published domain bundles keep working.
+
+Measured on the release model:
+
+| format | size | load |
+|---|---:|---:|
+| `nxbmes.v2` (raw lexicons) | 10,726,444 B | 68.7 ms |
+| `nxbmes.v3` (zlib lexicons) | 2,781,044 B | 82.8 ms |
+
+**74.1% smaller (3.86x)**, decoding identical token-for-token on the eval sentences, for +14 ms
+of load time.
+
+Where the bytes actually are matters for anyone optimizing this: the general lexicon is 80.5% of
+the v2 artifact and the feature records only 4.2%, so quantizing weights to f16 would have saved
+1.3%. Compressing the lexicons is the lever. `tools/check_lexicon_compression.py` re-measures all
+of this and asserts the equivalence.
+
+`--no-compress-lexicons` still emits v2 for tooling that predates v3.
 
 ## Release for Nexaloid
 
