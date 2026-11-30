@@ -232,9 +232,16 @@ def main() -> int:
     # The manifest must describe the binary that ships with it. Before this block the
     # plugin defaults existed only as Zig constants, so docs, bindings and checks each
     # repeated literals and could drift silently.
+    #
+    # Version 1 artifacts predate the proposal gate and the current exporter, so their
+    # manifests have no runtime block; only the shipped v2 format is held to it.
     runtime = manifest.get("runtime")
-    assert runtime is not None, "manifest is missing the runtime block; re-run export_nxbmes.py"
-    assert runtime == bmes_params.RUNTIME, "manifest runtime drifted from bmes_params.RUNTIME"
+    if version == 1:
+        print("artifact_version\t1\tlegacy format; runtime block not applicable")
+        assert runtime is None, "a v1 manifest should not claim a v2 runtime block"
+    else:
+        assert runtime is not None, "manifest is missing the runtime block; re-run export_nxbmes.py"
+        assert runtime == bmes_params.RUNTIME, "manifest runtime drifted from bmes_params.RUNTIME"
     if args.plugin_source.exists():
         defaults = plugin_defaults(args.plugin_source)
         for key in ("score_per_char", "edge_penalty", "min_margin", "max_candidate_score",
