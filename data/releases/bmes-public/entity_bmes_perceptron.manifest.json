@@ -69,6 +69,7 @@
       "tp": 3261
     }
   },
+  "released": "2026-12-01",
   "runtime": {
     "abi_version": 2,
     "edge_penalty": 10.0,
@@ -77,7 +78,7 @@
     "max_chars": 64,
     "min_chars": 2,
     "min_margin": 35.0,
-    "plugin_version": "0.3.0",
+    "plugin_version": "2026.12.01",
     "score_per_char": 3.0,
     "thread_safe": true
   },

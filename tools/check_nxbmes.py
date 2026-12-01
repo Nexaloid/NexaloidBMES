@@ -41,7 +41,7 @@ def plugin_defaults(source: Path) -> dict[str, object]:
         if match is None:
             raise SystemExit(f"check failed: {name} not found in {source}")
         found[name] = float(match.group(1)) if "." in match.group(1) else int(match.group(1))
-    version = re.search(r'\.version = "([\d.]+)",', text)
+    version = re.search(r'const plugin_version = "([\d.]+)";', text)
     if version is None:
         raise SystemExit(f"check failed: plugin version not found in {source}")
     found["plugin_version"] = version.group(1)

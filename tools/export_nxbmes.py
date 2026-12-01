@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import datetime
 from collections import deque
 import hashlib
 import json
@@ -368,6 +369,10 @@ def main() -> int:
     )
     manifest = {
         "schema": "nexaloid.bmes_manifest.v1",
+        # Production date only: the artifact is identified by its content hash and
+        # constrained by artifact_format + plugin ABI, so a version number would add
+        # nothing but maintenance.
+        "released": datetime.date.today().isoformat(),
         "artifact": args.out.as_posix(),
         "artifact_format": f"nxbmes.v{artifact_version}",
         "lexicon_compression": "zlib" if args.compress_lexicons else "none",

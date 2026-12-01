@@ -11,6 +11,8 @@ const c = if (builtin.os.tag == .windows) @cImport({
 });
 
 const abi_version = 2;
+// Date-versioned: providers are not registry packages, so the readable form is used.
+const plugin_version = "2026.12.01";
 const candidate_provider_kind = 1;
 const artifact_magic = "NXBMES01";
 const dict_magic = "NXDICT1\x00";
@@ -688,7 +690,7 @@ export fn nx_plugin_get_info(plugin_ptr: ?*anyopaque, out_info: ?*NxPluginInfo) 
     info.* = .{
         .abi_version = abi_version,
         .name = "entity_bmes_plugin",
-        .version = "0.3.0",
+        .version = plugin_version,
         .kind = candidate_provider_kind,
     };
     return 0;
