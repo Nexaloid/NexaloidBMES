@@ -19,3 +19,5 @@ build/
 .env.*
 !.env.example
 
+# Trained weights: 40 MB per revision, reproducible by the trainer, published as a release artifact.
+data/tasks/entity_finance/entity_finance_perceptron.json
