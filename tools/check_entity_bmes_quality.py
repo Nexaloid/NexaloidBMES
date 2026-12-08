@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import sys
 from pathlib import Path
 
 from lexicon import load_lexicon
@@ -86,6 +87,35 @@ def main() -> int:
             f"R={metrics['recall']:.6f}\tF1={metrics['f1']:.6f}"
         )
     print(f"groups\t{len(seen_groups)}")
+
+    # The plugin's compiled-in defaults and bmes_params.RUNTIME are one contract. A release once
+    # changed the plugin ABI and left the table behind, and only CI's check_nxbmes noticed after
+    # the push; check it in the gate people actually run.
+    plugin_source = Path(__file__).resolve().parents[1] / "plugins" / "entity_bmes_plugin.zig"
+    if plugin_source.is_file():
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from check_nxbmes import plugin_defaults
+
+        import bmes_params
+
+        defaults = plugin_defaults(plugin_source)
+        for key in (
+            "score_per_char",
+            "edge_penalty",
+            "min_margin",
+            "min_chars",
+            "max_chars",
+            "flags",
+            "max_candidate_score",
+            "abi_version",
+            "plugin_version",
+        ):
+            require(
+                f"plugin default {key}",
+                defaults[key] == bmes_params.RUNTIME[key],
+            )
+        print(f"plugin_defaults\tmatches bmes_params.RUNTIME (abi {defaults['abi_version']})")
+
     print("quality_gate\tok")
     return 0
 
