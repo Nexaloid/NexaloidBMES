@@ -27,7 +27,7 @@ RUNTIME = {
     "max_chars": 64,
     "flags": 4,
     "max_candidate_score": 400.0,
-    "abi_version": 2,
+    "abi_version": 4,
     "plugin_version": "2026.12.01",
     # The provider holds no mutable state after init, so the host may run batch workers
     # in parallel. Passed to the core in the plugin config, not part of the plugin ABI.

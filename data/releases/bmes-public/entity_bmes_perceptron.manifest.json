@@ -71,7 +71,7 @@
   },
   "released": "2026-12-01",
   "runtime": {
-    "abi_version": 2,
+    "abi_version": 4,
     "edge_penalty": 10.0,
     "flags": 4,
     "max_candidate_score": 400.0,
