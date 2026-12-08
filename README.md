@@ -81,6 +81,12 @@ uses 16 of 32 slots.
 The checked-in combined splits and gazetteer are sufficient for deterministic
 retraining; no external corpus is required for this step:
 
+The manifest's `released` date is a function of the artifact, not of the day the exporter ran:
+an export that reproduces the same bytes keeps the recorded date, and only new artifact bytes get
+today's date (or `--released YYYY-MM-DD` when a release needs to pin it). Without that rule the CI
+check `git diff --exit-code` failed on every day except the release day; `tools/check_export_release_date.py`
+guards the rule with calendar-independent cases.
+
 ```powershell
 python tools/train_entity_llm_perceptron.py `
   --data-dir data/tasks/entity_release_combined `

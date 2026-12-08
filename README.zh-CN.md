@@ -80,6 +80,11 @@ gate 的**槽位容量**是另一回事，在导出时固定：当上下文精�
 
 入库的组合切分与词表足以做确定性重训，这一步不需要外部语料：
 
+manifest 的 `released` 日期是**产物的函数**，不是导出当天：若导出复现出相同字节，就保留已记录
+的日期；只有产物字节变化时才写今天（或发布时用 `--released YYYY-MM-DD` 钉住）。没有这条规则时，
+CI 的 `git diff --exit-code` 除了发布当天之外每天都会失败；
+`tools/check_export_release_date.py` 用与日期无关的用例守住这条规则。
+
 ```powershell
 python tools/train_entity_llm_perceptron.py `
   --data-dir data/tasks/entity_release_combined `

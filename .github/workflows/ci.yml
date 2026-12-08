@@ -17,6 +17,7 @@ jobs:
 
       - name: Verify BMES artifact
         run: |
+          python3 tools/check_export_release_date.py
           python3 tools/check_entity_bmes_quality.py
           python3 tools/export_nxbmes.py
           python3 tools/check_nxbmes.py

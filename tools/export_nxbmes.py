@@ -216,6 +216,31 @@ def nxdict_blob(words: list[str], score: float) -> bytes:
         return blob + b"\0" * (-len(blob) % 8)
 
 
+def release_date(manifest_path: Path, digest: str, explicit: str | None) -> str:
+    """The date to record for an artifact with hash `digest`.
+
+    An explicit `--released` wins. Otherwise the date already in the manifest is kept
+    **only when the artifact bytes are unchanged**: a rebuild that produces identical
+    bytes is the same release, while a new artifact gets today's date. Without this the
+    exporter is not idempotent and every CI run on a later day reports a diff.
+    """
+    if explicit:
+        return datetime.date.fromisoformat(explicit).isoformat()
+    if manifest_path.is_file():
+        try:
+            previous = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            previous = {}
+        same_artifact = previous.get("artifact_sha256") == digest
+        previous_date = previous.get("released")
+        if same_artifact and isinstance(previous_date, str) and previous_date:
+            try:
+                return datetime.date.fromisoformat(previous_date).isoformat()
+            except ValueError:
+                pass
+    return datetime.date.today().isoformat()
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument(
@@ -239,6 +264,14 @@ def main() -> int:
         default="internal",
     )
     parser.add_argument("--license-spdx", default="NOASSERTION")
+    parser.add_argument(
+        "--released",
+        default=None,
+        help="Release date (YYYY-MM-DD) recorded in the manifest. Default: keep the date "
+        "already in the target manifest when the artifact bytes are unchanged, otherwise "
+        "today. Without this rule a re-export on any other day rewrites the date and the "
+        "CI check `git diff --exit-code` can only pass on the release day.",
+    )
     parser.add_argument("--proposal-min-delta", type=float, default=7.0)
     parser.add_argument(
         "--compress-lexicons",
@@ -372,7 +405,12 @@ def main() -> int:
         # Production date only: the artifact is identified by its content hash and
         # constrained by artifact_format + plugin ABI, so a version number would add
         # nothing but maintenance.
-        "released": datetime.date.today().isoformat(),
+        #
+        # The date must be a function of the artifact, not of the day the exporter ran:
+        # a rebuild that produces identical bytes is the same release, and stamping
+        # "today" made the CI check `git diff --exit-code` fail on every day except the
+        # release day.
+        "released": release_date(args.manifest, digest, args.released),
         "artifact": args.out.as_posix(),
         "artifact_format": f"nxbmes.v{artifact_version}",
         "lexicon_compression": "zlib" if args.compress_lexicons else "none",
