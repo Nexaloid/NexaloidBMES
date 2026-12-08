@@ -4,6 +4,8 @@ Broad Chinese entity-noun annotation, BMES boundary training, evaluation, runtim
 
 This repository owns the entity data and model lifecycle. The tokenizer core, language bindings, and package publishing stay in the sibling `Nexaloid` repository.
 
+**English** · [中文](README.zh-CN.md)
+
 ## Public Release Model
 
 - Task: generic entity boundary detection with `O/B/M/E/S`
