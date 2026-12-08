@@ -10,7 +10,7 @@ const c = if (builtin.os.tag == .windows) @cImport({
     @cInclude("unistd.h");
 });
 
-const abi_version = 2;
+const abi_version = 4;
 // Date-versioned: providers are not registry packages, so the readable form is used.
 const plugin_version = "2026.12.01";
 const candidate_provider_kind = 1;
@@ -45,6 +45,8 @@ const NxPluginChar = extern struct {
     char_index: u32,
     char_class: u16,
     flags: u16,
+    script: u16 = 0,
+    category: u16 = 0,
 };
 
 const NxPluginInput = extern struct {
