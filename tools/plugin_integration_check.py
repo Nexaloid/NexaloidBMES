@@ -138,6 +138,11 @@ def main() -> int:
     ).read_bytes()
 
     with tempfile.TemporaryDirectory() as tmp:
+        # The gate isolates plugin output, so the dictionary must be empty rather than
+        # absent: the runtime now rejects a path that does not exist, and an empty file
+        # loads with no entries.
+        empty_dict = Path(tmp) / "empty.tsv"
+        empty_dict.write_text("", encoding="utf-8")
         plugin = Path(tmp) / plugin_name()
         subprocess.run(
             [
@@ -154,7 +159,7 @@ def main() -> int:
             ],
             check=True,
         )
-        tokenizer = Tokenizer(dict_path=Path(tmp) / "missing.tsv")
+        tokenizer = Tokenizer(dict_path=empty_dict)
         try:
             tokenizer.load_plugin(
                 plugin, json.dumps({"artifact": str(args.artifact), **PLUGIN_CONFIG})
@@ -315,7 +320,7 @@ def main() -> int:
         for name, payload in vectors:
             bad_artifact = Path(tmp) / f"{name}.nxbmes"
             bad_artifact.write_bytes(payload)
-            tokenizer = Tokenizer(dict_path=Path(tmp) / "missing.tsv")
+            tokenizer = Tokenizer(dict_path=empty_dict)
             try:
                 try:
                     tokenizer.load_plugin(plugin, str(bad_artifact))
