@@ -274,6 +274,13 @@ def main() -> int:
     )
     parser.add_argument("--proposal-min-delta", type=float, default=7.0)
     parser.add_argument(
+        "--gazetteer",
+        type=Path,
+        help="use this lexicon file instead of the path stored in the model (same bytes; "
+        "the recorded sha256 still has to match). A domain repository keeps its lexicon "
+        "outside this checkout, and a relative stored path cannot resolve from here.",
+    )
+    parser.add_argument(
         "--compress-lexicons",
         action=argparse.BooleanOptionalAction,
         default=True,
@@ -290,9 +297,12 @@ def main() -> int:
         raise SystemExit("expected a generic O/B/M/E/S model")
     gazetteer = model.get("gazetteer") or {}
     max_word_len = int(gazetteer["max_word_len"])
-    lexicon_path = Path(gazetteer["path"])
-    if not lexicon_path.is_absolute():
-        lexicon_path = ROOT / lexicon_path
+    if args.gazetteer is not None:
+        lexicon_path = args.gazetteer.resolve()
+    else:
+        lexicon_path = Path(gazetteer["path"])
+        if not lexicon_path.is_absolute():
+            lexicon_path = ROOT / lexicon_path
     if sha256(lexicon_path) != gazetteer["sha256"]:
         raise SystemExit("gazetteer hash mismatch")
     general_words = sorted(
